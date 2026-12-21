@@ -1,0 +1,852 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1120</width>
+    <height>820</height>
+   </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>760</width>
+    <height>640</height>
+   </size>
+  </property>
+  <property name="windowTitle">
+   <string>SubtitleStudio</string>
+  </property>
+  <property name="styleSheet">
+   <string>QMainWindow, QWidget#centralwidget { background: #edf1f6; }
+QWidget { font-family: "Segoe UI", "Microsoft JhengHei UI"; font-size: 13px; color: #24334a; }
+QMenuBar, QMenu { background: #ffffff; padding: 3px 8px; }
+QMenuBar::item:selected, QMenu::item:selected { background: #e2eafa; color: #1e4ca4; }
+QFrame#commandBar, QFrame#previewPanel, QFrame#timelinePanel, QFrame#subtitlePanel {
+    background: #ffffff; border: 1px solid #d9e1ec; border-radius: 9px;
+}
+QLabel#brand { font-size: 19px; font-weight: 700; color: #142743; padding-right: 13px; }
+QLabel#previewHeading, QLabel#timelineHeading, QLabel#tableHeading {
+    font-size: 14px; font-weight: 700; color: #1b2c46;
+}
+QLabel#mediaState, QLabel#subtitleCount { color: #586b85; }
+QPushButton {
+    background: #f7f9fc; border: 1px solid #cfd9e7; border-radius: 6px;
+    padding: 0 12px; color: #243853;
+}
+QPushButton:hover { background: #e9f0fe; border-color: #9db7e4; }
+QPushButton:focus { border-color: #3668c8; }
+QPushButton#openVideoButton { background: #275cc2; border-color: #275cc2; color: #ffffff; font-weight: 700; }
+QPushButton#openVideoButton:hover { background: #204fae; }
+QFrame#videoSurface { background: #101b2d; border: 1px solid #1e2d43; border-radius: 7px; }
+QLabel#previewSymbol {
+    color: #a8c7ff; background: #243653; border: 1px solid #3b5275;
+    border-radius: 24px; font-size: 19px;
+}
+QLabel#previewMessage { color: #e6edf8; font-size: 15px; font-weight: 600; }
+QLabel#currentSubtitle { background: #f1f5fa; border-radius: 5px; color: #526681; }
+QLabel#playbackTime { color: #3d5270; font-family: "Consolas"; }
+QSlider::groove:horizontal { height: 4px; background: #dce5f1; border-radius: 2px; }
+QSlider::handle:horizontal { width: 12px; margin: -4px 0; border-radius: 6px; background: #275cc2; }
+QFrame#ruler, QFrame#track { background: #f3f6fb; border: 1px solid #dae3ef; }
+QLabel[timeMark="true"] {
+    color: #4d6280; font-family: "Consolas"; padding-left: 8px; border-left: 1px solid #d6e0ef;
+}
+QLabel[trackCell="true"] { border-left: 1px solid #d6e0ef; }
+QLabel#trackLabel { background: #e7eef9; color: #3d5577; font-weight: 600; }
+QTableWidget { border: 1px solid #dbe4ef; background: #ffffff; gridline-color: #e7edf4; }
+QHeaderView::section {
+    background: #eff3f9; color: #3b506e; font-weight: 600;
+    border: none; border-right: 1px solid #dbe4ef; padding: 6px 10px;
+}
+QStatusBar { background: #e8edf5; color: #465c79; }</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="editorLayout" stretch="0,5,0,3">
+    <property name="leftMargin">
+     <number>16</number>
+    </property>
+    <property name="topMargin">
+     <number>12</number>
+    </property>
+    <property name="rightMargin">
+     <number>16</number>
+    </property>
+    <property name="bottomMargin">
+     <number>12</number>
+    </property>
+    <property name="spacing">
+     <number>10</number>
+    </property>
+    <item>
+     <widget class="QFrame" name="commandBar">
+      <layout class="QHBoxLayout" name="commandLayout">
+       <property name="leftMargin">
+        <number>14</number>
+       </property>
+       <property name="topMargin">
+        <number>9</number>
+       </property>
+       <property name="rightMargin">
+        <number>14</number>
+       </property>
+       <property name="bottomMargin">
+        <number>9</number>
+       </property>
+       <property name="spacing">
+        <number>8</number>
+       </property>
+       <item>
+        <widget class="QLabel" name="brand">
+         <property name="text">
+          <string>SubtitleStudio</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="commandSpace">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+        </spacer>
+       </item>
+       <item>
+        <widget class="QPushButton" name="openVideoButton">
+         <property name="text">
+          <string>開啟影片</string>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>34</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="importButton">
+         <property name="text">
+          <string>匯入 SRT</string>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>34</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="newButton">
+         <property name="text">
+          <string>新增字幕檔</string>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>34</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="saveButton">
+         <property name="text">
+          <string>儲存 SRT</string>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>34</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="shiftButton">
+         <property name="text">
+          <string>時間平移</string>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>34</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QFrame" name="previewPanel">
+      <layout class="QVBoxLayout" name="previewPanelLayout" stretch="0,1,0,0">
+       <property name="leftMargin">
+        <number>12</number>
+       </property>
+       <property name="topMargin">
+        <number>9</number>
+       </property>
+       <property name="rightMargin">
+        <number>12</number>
+       </property>
+       <property name="bottomMargin">
+        <number>10</number>
+       </property>
+       <property name="spacing">
+        <number>7</number>
+       </property>
+       <item>
+        <layout class="QHBoxLayout" name="previewHeadingLayout">
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <property name="spacing">
+          <number>0</number>
+         </property>
+         <item>
+          <widget class="QLabel" name="previewHeading">
+           <property name="text">
+            <string>影片預覽（Week 2 預留）</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="previewHeaderSpace">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QLabel" name="mediaState">
+           <property name="text">
+            <string>Week 2 預留</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QFrame" name="videoSurface">
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>124</height>
+          </size>
+         </property>
+         <layout class="QVBoxLayout" name="videoLayout">
+          <property name="leftMargin">
+           <number>12</number>
+          </property>
+          <property name="topMargin">
+           <number>10</number>
+          </property>
+          <property name="rightMargin">
+           <number>12</number>
+          </property>
+          <property name="bottomMargin">
+           <number>10</number>
+          </property>
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <item>
+           <spacer name="previewTopSpace">
+            <property name="orientation">
+             <enum>Qt::Vertical</enum>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <layout class="QHBoxLayout" name="previewIconLayout">
+            <property name="leftMargin">
+             <number>0</number>
+            </property>
+            <property name="topMargin">
+             <number>0</number>
+            </property>
+            <property name="rightMargin">
+             <number>0</number>
+            </property>
+            <property name="bottomMargin">
+             <number>0</number>
+            </property>
+            <property name="spacing">
+             <number>0</number>
+            </property>
+            <item>
+             <spacer name="previewLeftSpace">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QLabel" name="previewSymbol">
+              <property name="text">
+               <string>▶</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+              <property name="minimumSize">
+               <size>
+                <width>48</width>
+                <height>48</height>
+               </size>
+              </property>
+              <property name="maximumSize">
+               <size>
+                <width>48</width>
+                <height>48</height>
+               </size>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="previewRightSpace">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <widget class="QLabel" name="previewMessage">
+            <property name="text">
+             <string>開啟影片以預覽</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="previewBottomSpace">
+            <property name="orientation">
+             <enum>Qt::Vertical</enum>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="currentSubtitle">
+         <property name="text">
+          <string>目前無字幕</string>
+         </property>
+         <property name="alignment">
+          <set>Qt::AlignCenter</set>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>26</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="transportLayout">
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <property name="spacing">
+          <number>9</number>
+         </property>
+         <item>
+          <widget class="QPushButton" name="playPauseButton">
+           <property name="text">
+            <string>▶  播放</string>
+           </property>
+           <property name="minimumSize">
+            <size>
+             <width>0</width>
+             <height>34</height>
+            </size>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="positionSlider">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="accessibleName">
+            <string>影片播放進度</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="playbackTime">
+           <property name="text">
+            <string>00:00.000  /  00:00.000</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QFrame" name="timelinePanel">
+      <layout class="QVBoxLayout" name="timelinePanelLayout">
+       <property name="leftMargin">
+        <number>12</number>
+       </property>
+       <property name="topMargin">
+        <number>9</number>
+       </property>
+       <property name="rightMargin">
+        <number>12</number>
+       </property>
+       <property name="bottomMargin">
+        <number>9</number>
+       </property>
+       <property name="spacing">
+        <number>6</number>
+       </property>
+       <item>
+        <widget class="QLabel" name="timelineHeading">
+         <property name="text">
+          <string>時間軸（Week 3 預留）</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QFrame" name="ruler">
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>24</height>
+          </size>
+         </property>
+         <layout class="QHBoxLayout" name="rulerLayout" stretch="0,1,1,1,1,1,1">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <property name="spacing">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="rulerLabel">
+            <property name="text">
+             <string />
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>66</width>
+              <height>0</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>66</width>
+              <height>16777215</height>
+             </size>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="timeMark0">
+            <property name="text">
+             <string>00:00</string>
+            </property>
+            <property name="timeMark" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="timeMark1">
+            <property name="text">
+             <string>00:05</string>
+            </property>
+            <property name="timeMark" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="timeMark2">
+            <property name="text">
+             <string>00:10</string>
+            </property>
+            <property name="timeMark" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="timeMark3">
+            <property name="text">
+             <string>00:15</string>
+            </property>
+            <property name="timeMark" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="timeMark4">
+            <property name="text">
+             <string>00:20</string>
+            </property>
+            <property name="timeMark" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="timeMark5">
+            <property name="text">
+             <string>00:25</string>
+            </property>
+            <property name="timeMark" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QFrame" name="track">
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>32</height>
+          </size>
+         </property>
+         <layout class="QHBoxLayout" name="trackLayout" stretch="0,1,1,1,1,1,1">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <property name="spacing">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="trackLabel">
+            <property name="text">
+             <string>字幕</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>66</width>
+              <height>0</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>66</width>
+              <height>16777215</height>
+             </size>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="trackCell0">
+            <property name="text">
+             <string />
+            </property>
+            <property name="trackCell" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="trackCell1">
+            <property name="text">
+             <string />
+            </property>
+            <property name="trackCell" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="trackCell2">
+            <property name="text">
+             <string />
+            </property>
+            <property name="trackCell" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="trackCell3">
+            <property name="text">
+             <string />
+            </property>
+            <property name="trackCell" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="trackCell4">
+            <property name="text">
+             <string />
+            </property>
+            <property name="trackCell" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="trackCell5">
+            <property name="text">
+             <string />
+            </property>
+            <property name="trackCell" stdset="0">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QFrame" name="subtitlePanel">
+      <layout class="QVBoxLayout" name="subtitlePanelLayout">
+       <property name="leftMargin">
+        <number>12</number>
+       </property>
+       <property name="topMargin">
+        <number>8</number>
+       </property>
+       <property name="rightMargin">
+        <number>12</number>
+       </property>
+       <property name="bottomMargin">
+        <number>10</number>
+       </property>
+       <property name="spacing">
+        <number>7</number>
+       </property>
+       <item>
+        <layout class="QHBoxLayout" name="tableBarLayout">
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <property name="spacing">
+          <number>7</number>
+         </property>
+         <item>
+          <widget class="QLabel" name="tableHeading">
+           <property name="text">
+            <string>字幕清單</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="subtitleCount">
+           <property name="text">
+            <string>0 筆</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="tableBarSpace">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QPushButton" name="addCueButton">
+           <property name="text">
+            <string>新增一筆</string>
+           </property>
+           <property name="minimumSize">
+            <size>
+             <width>0</width>
+             <height>34</height>
+            </size>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="removeCueButton">
+           <property name="text">
+            <string>刪除</string>
+           </property>
+           <property name="minimumSize">
+            <size>
+             <width>0</width>
+             <height>34</height>
+            </size>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QTableWidget" name="subtitleTable">
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>78</height>
+          </size>
+         </property>
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectRows</enum>
+         </property>
+         <attribute name="verticalHeaderVisible">
+          <bool>false</bool>
+         </attribute>
+         <attribute name="horizontalHeaderStretchLastSection">
+          <bool>true</bool>
+         </attribute>
+         <attribute name="horizontalHeaderDefaultSectionSize">
+          <number>126</number>
+         </attribute>
+         <column>
+          <property name="text">
+           <string>編號</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>開始時間</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>結束時間</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>字幕內容</string>
+          </property>
+         </column>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+  <widget class="QMenuBar" name="menuBar">
+   <widget class="QMenu" name="fileMenu">
+    <property name="title">
+     <string>檔案</string>
+    </property>
+    <addaction name="actionOpen" />
+    <addaction name="actionImport" />
+    <addaction name="actionNew" />
+    <addaction name="actionSave" />
+   </widget>
+   <addaction name="fileMenu" />
+   <widget class="QMenu" name="subtitleMenu">
+    <property name="title">
+     <string>字幕</string>
+    </property>
+    <addaction name="actionAddCue" />
+    <addaction name="actionRemoveCue" />
+    <addaction name="actionShift" />
+   </widget>
+   <addaction name="subtitleMenu" />
+  </widget>
+  <action name="actionOpen">
+   <property name="text">
+    <string>開啟影片</string>
+   </property>
+  </action>
+  <action name="actionImport">
+   <property name="text">
+    <string>匯入 SRT</string>
+   </property>
+  </action>
+  <action name="actionNew">
+   <property name="text">
+    <string>新增字幕檔</string>
+   </property>
+  </action>
+  <action name="actionSave">
+   <property name="text">
+    <string>儲存 SRT</string>
+   </property>
+  </action>
+  <action name="actionAddCue">
+   <property name="text">
+    <string>新增一筆</string>
+   </property>
+  </action>
+  <action name="actionRemoveCue">
+   <property name="text">
+    <string>刪除字幕</string>
+   </property>
+  </action>
+  <action name="actionShift">
+   <property name="text">
+    <string>時間平移</string>
+   </property>
+  </action>
+  <widget class="QStatusBar" name="statusBar" />
+ </widget>
+ <resources />
+ <connections />
+</ui>
