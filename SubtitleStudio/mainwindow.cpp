@@ -144,7 +144,7 @@ MainWindow::~MainWindow() { delete ui; }
 
 void MainWindow::updateState()
 {
-    setWindowTitle(tr("Subtitle Studio v1.3.0-beta — %1[*]").arg(currentPath.isEmpty() ? tr("未命名.srt") : QFileInfo(currentPath).fileName()));
+    setWindowTitle(tr("Subtitle Studio v1.3.1-beta — %1[*]").arg(currentPath.isEmpty() ? tr("未命名.srt") : QFileInfo(currentPath).fileName()));
     setWindowModified(modified);
     ui->subtitleCount->setText(tr("%1 筆").arg(subtitles.size()));
     ui->statusBar->showMessage(tr("%1 | %2 段字幕 | UTF-8").arg(currentPath.isEmpty() ? tr("未命名") : currentPath).arg(subtitles.size()));
@@ -276,8 +276,8 @@ void MainWindow::addSubtitle()
 {
     if (!videoReady()) return;
     SubtitleItem item;
-    item.startMs = subtitles.isEmpty() ? 0 : subtitles.last().endMs;
-    if (item.startMs >= player->duration()) return;
+    item.startMs = player->position();
+    if (item.startMs >= player->duration()) { timingStatus->setText(tr("播放位置已到影片結尾，無法新增字幕。")); return; }
     item.endMs = qMin(item.startMs + 2000, player->duration());
     item.trackId = trackSelector ? trackSelector->currentData().toULongLong() : tracks.first().id;
     item.text = tr("新字幕");
@@ -723,7 +723,7 @@ void MainWindow::addTrack() {
     const auto id=nextTrackId++;QString name=QString("S%1").arg(id);
     while(std::any_of(tracks.begin(),tracks.end(),[&](const SubtitleTrack &t){return t.name==name;}))name+=QStringLiteral("_");
     tracks.append({id,name});modified=true;refreshTracks();
-    trackSelector->setCurrentIndex(tracks.size()-1);refreshTable();
+    refreshTable();trackSelector->setCurrentIndex(tracks.size()-1);
 }
 bool MainWindow::deleteTrack(quint64 id) {
     int index=subtitleTrackIndex(tracks,id);if(index<0 || tracks.size()<2)return false;
@@ -740,7 +740,7 @@ bool MainWindow::commitCueEdit(int row,qint64 start,qint64 end,quint64 trackId) 
     if(row<0 || row>=subtitles.size() || subtitleTrackIndex(tracks,trackId)<0)return false;
     auto &cue=subtitles[row];
     if(cue.startMs==start && cue.endMs==end && cue.trackId==trackId)return false;
-    if(start<0 || end<=start || end>=3600000000000LL || (videoReady() && end>player->duration()))return false;
+    if(start<0 || end<=start || end>=3600000000000LL || (videoReady() && end>player->duration() && (start!=cue.startMs || end!=cue.endMs)))return false;
     cue.startMs=start;cue.endMs=end;cue.trackId=trackId;modified=true;refreshTable();
     ui->subtitleTable->selectRow(row);ui->subtitleTable->setCurrentCell(row,3);return true;
 }

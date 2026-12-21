@@ -1,3 +1,44 @@
+# v1.3.1-beta 測試報告
+
+日期：2026-12-21；Windows、Qt 6.11.2、MinGW 13.1、C++17、FFmpeg 7.1.5。
+基準：GitHub main 2907dd3（v1.3.0-beta annotated tag 指向同一 commit）。
+
+## 實際結果
+
+- 全新 build-v131-debug：CMake/Ninja Debug configure、主程式及全部測試建置成功。
+- 最終完整 CTest 7/7 通過、0 失敗、5.48 秒；week1 0.14、week2 2.43、week3 0.28、week4 0.74、gui_layout 0.17、player 0.59、track 1.11 秒。
+- 全新 build-v131-qmake：qmake Release 建置成功；最終修改後 mingw32-make release 結束碼 0。
+- Windows 原生 track_tests 最終結束碼 0；week4_tests 結束碼 0。這些為自動化 GUI 事件回歸，並非完整人工滑鼠／視覺驗收。
+- 本機測試日誌位於 build-v131-debug/Testing/Temporary/LastTest.log、track-native-final.log、week4-native.log；建置產物與日誌均忽略，不提交。
+
+## 回歸覆蓋
+
+保留全部原有七組測試與原有檢查。原本以「最後一筆超界」判定無法新增的案例改為定位至影片結尾，保持失敗不 dirty 的驗證，符合新行為。
+track_tests 新增 Snapping 下純垂直及 ±2 px 微晃、斜向吸附、超界字幕跨軌保長、10/50/100 ms per px 短字幕移動、播放線重疊、動態裁邊模式與 Alt 強制模式、Escape（既有）、失焦／媒體停用／縮放取消、0/4000/7900 ms 新增、跨軌選擇與既有資料不變、新軌選擇器保留、清單選取完全重疊字幕命中。
+既有測試繼續驗證水平裁邊、兩向自動捲動、播放狀態守衛、圖層優先及下層恢復、SRT 匯入匯出及儲存取消。極短字幕實體 Alt 手勢、完整切換影片中拖曳的視覺效果仍待人工驗收。
+
+## 原生 Debug 效能觀測
+
+完全同時重疊資料；同一機器、非嚴格 benchmark，無 FPS 保證。100 次 mouseMove 同時執行 snapping 搜尋、即時預覽及強制 viewport repaint；表格刷新與索引建立另行量測，拖曳期間不重建這兩者。
+
+| 字幕數 | 索引 ms | 表格 ms | 1000 次同步 ms | 100 次拖曳重繪修正前 ms | 修正後 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 | 0.1594 | 5 | 35 | 195 | 68 |
+| 1000 | 1.8907 | 40 | 30 | 1345 | 87 |
+| 10000 | 24.7488 | 413 | 29 | 13532 | 438 |
+
+改善僅針對完全相同且被遮住的畫面矩形；部分重疊仍繪製，未宣稱所有資料分布等量改善。Snapping 和拖曳預覽仍 O(n)，未引入每次移動重建的索引。10000 筆表格全刷新仍約 413 ms，僅在提交時發生。
+
+## 清理、安全與人工待驗收
+
+Git 追蹤 48 檔，.gitignore 持續排除 build/debug/release、Qt Creator 設定與產生物。使用者既有影片刪除與 tests/sample.srt 修改未提交、未覆寫；保留所有受追蹤素材與文件。SRT 無法保存軌道 metadata，取消儲存仍保留 dirty；專案格式、Undo/Redo 與影片輸出未實作。
+
+建議人工驗收：實體滑鼠在不同縮放／DPI 下跨軌與短字幕裁邊、Alt 手勢、邊緣捲動、失焦／切換影片取消、重疊字幕清單指定編輯、播放結尾新增提示、多軌儲存取消及重開 SRT。聲音、多螢幕、各影片比例與原生對話框尚未全面驗收。缺 Vulkan headers 與 offscreen 平台提示未造成測試失敗。
+
+以下為歷史紀錄，數據不代表本版。
+
+---
+
 # v1.3.0-beta 測試報告
 
 日期：2026-12-21。Windows、Qt 6.11.2、MinGW 13.1、C++17、Qt Multimedia FFmpeg 7.1.5。以下為目前版本結果；後附歷史報告不代表本版仍有相同限制。

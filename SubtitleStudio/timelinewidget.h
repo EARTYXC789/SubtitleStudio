@@ -14,7 +14,7 @@ public:
     explicit TimelineWidget(const QVector<SubtitleItem> *items, QWidget *parent = nullptr);
     static constexpr int labelWidth = 96;
     void setTracks(const QVector<SubtitleTrack> *value) { tracks = value; dataChanged(); }
-    void setSnapping(bool value) { snapping = value; }
+    void setSnapping(bool value) { snapping = value; if (mode != Idle) updateDrag(); }
     void setAutoFollow(bool enabled) { if (follow == enabled) return; follow = enabled; emit autoFollowChanged(enabled); }
     void setMedia(bool enabled, const QString &name);
     void dataChanged();
@@ -38,6 +38,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void resizeEvent(QResizeEvent *) override;
+    void focusOutEvent(QFocusEvent *event) override;
 private:
     enum Mode { Idle, Playhead, MoveCue, TrimStart, TrimEnd } mode = Idle;
     bool follow = true, internalScroll = false, seeking = false, snapping = true, moved = false, validEdit = false;
@@ -49,6 +50,9 @@ private:
     quint64 previewTrack = 1;
     int editRow = -1;
     SubtitleItem original;
+    bool horizontalDrag = false;
+    int hitCue(QPoint point) const;
+    Mode cueMode(int row, QPoint point, bool forceMove) const;
     qint64 targetAt(int x) const;
     qint64 rawTimeAt(int x) const;
     qint64 tickInterval() const;

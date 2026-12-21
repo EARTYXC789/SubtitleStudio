@@ -1,4 +1,4 @@
-# Subtitle Studio v1.3.0-beta
+# Subtitle Studio v1.3.1-beta
 
 Qt / C++17 大學期末專題字幕編輯器，v1.3 軌道與時間軸編輯 beta 版。人工驗收仍有待完成項目，詳見 TEST_REPORT.md。保留 Qt Designer、CMake 與 qmake 專案。
 
@@ -10,10 +10,10 @@ Qt / C++17 大學期末專題字幕編輯器，v1.3 軌道與時間軸編輯 bet
 
 ```powershell
 $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\Ninja;" + $env:PATH
-& C:/Qt/Tools/CMake_64/bin/cmake.exe -S SubtitleStudio -B SubtitleStudio/build-v13-final -G Ninja -DCMAKE_PREFIX_PATH=C:/Qt/6.11.2/mingw_64
-& C:/Qt/Tools/CMake_64/bin/cmake.exe --build SubtitleStudio/build-v13-final -j 4
-& C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir SubtitleStudio/build-v13-final --output-on-failure
-& ./SubtitleStudio/build-v13-final/SubtitleStudio.exe
+& C:/Qt/Tools/CMake_64/bin/cmake.exe -S SubtitleStudio -B SubtitleStudio/build-v131-debug -G Ninja -DCMAKE_PREFIX_PATH=C:/Qt/6.11.2/mingw_64
+& C:/Qt/Tools/CMake_64/bin/cmake.exe --build SubtitleStudio/build-v131-debug -j 4
+& C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir SubtitleStudio/build-v131-debug --output-on-failure
+& ./SubtitleStudio/build-v131-debug/SubtitleStudio.exe
 ```
 
 Qt Creator 可直接開啟 CMakeLists.txt 或 SubtitleStudio.pro 並選擇相符的 Qt kit。qmake 的實測狀態見測試報告。交付其他電腦需使用相同 Qt kit 的 windeployqt 部署 DLL、平台及影音外掛；未驗證無 Qt 電腦的部署。
@@ -30,7 +30,7 @@ Qt Creator 可直接開啟 CMakeLists.txt 或 SubtitleStudio.pro 並選擇相符
 
 [ARCHITECTURE.md](../technical/ARCHITECTURE.md) 說明架構；[TEST_REPORT.md](../verification/TEST_REPORT.md) 記錄驗收與限制。Week 1～3 README 為歷史紀錄，以本版報告為準。
 
-## v1.3.0-beta
+## v1.3.1-beta
 
 無影片、載入中或錯誤時停用新增字幕、播放、定位及 F1/F2；匯入、編輯、儲存字幕仍可使用。時間軸可拖曳紅色把手，定位每 50 ms 節流，放開精確定位。Auto Follow 預設啟用；手動水平捲動會取消勾選，重新勾選即可恢復。V1 顯示影片名稱與起訖，僅供參考。預覽預設 Fit，16:9 容器內保留來源比例；字幕依影片內容範圍定位。不提供影片輸出。
 
@@ -45,3 +45,11 @@ Qt Creator 可直接開啟 CMakeLists.txt 或 SubtitleStudio.pro 並選擇相符
 - 無影片仍可編輯既有字幕與軌道；影片相依的新增、播放、定位及 F1/F2 停用。
 
 影片輸出、影片剪輯及 FFmpeg 輸出整合預留至 v2.0.0-beta。本版的 FFmpeg 僅為 Qt Multimedia 播放後端。
+
+## v1.3.1-beta 操作修正
+
+新增字幕從目前播放時間開始，預設 2000 ms，結尾截至影片長度；可與其他軌道重疊，影片結尾拒絕新增並顯示提示。
+純垂直跨軌及小於系統拖曳距離的水平晃動不變更時間；水平或斜向移動超過閾值後仍吸附。跨軌不裁切既有超界字幕。
+短字幕的裁邊區域隨寬度縮小，中央可移動；小於 6 px 的字幕直接移動，也可 Alt+左鍵強制移動。要精確裁切極短字幕請放大時間軸或編輯表格時間。
+字幕與播放線重疊時優先操作字幕，播放指標可從上方刻度把手拖曳。從清單選取被遮住的字幕後，該字幕會浮到上層供編輯。
+Escape、失焦、切換媒體與縮放取消暫時拖曳；Snapping 開關會即時更新提案。SRT 仍無法永久保存軌道名稱、順序及歸屬，儲存提示可取消。

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 1.3.0 LANGUAGES CXX)
+project(SubtitleStudio VERSION 1.3.1 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)

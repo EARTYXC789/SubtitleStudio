@@ -7,6 +7,7 @@
 #include <QMediaPlayer>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QFocusEvent>
 #include <QScrollBar>
 #include <QElapsedTimer>
 #include <QThread>
@@ -88,7 +89,38 @@ static void run(){
  check(qAbs(t->rawTimeAt(r.left())-w.subtitles[0].startMs)<20,"zoom and scroll preserve cue time coordinates");
  seed();w.subtitles[0].endMs=9000;w.refreshTable();check(w.subtitles[0].endMs==9000,"existing outside-media data preserved");
  w.modified=false;w.addSubtitle();check(w.subtitles.last().endMs<=8000,"new cue constrained to media");
- w.subtitles={{1,9000,10000,"outside",1}};w.refreshTable();w.modified=false;w.addSubtitle();check(w.subtitles.size()==1&&!w.modified,"no room add leaves document clean");
+ w.subtitles={{1,9000,10000,"outside",1}};w.refreshTable();w.seek(w.player->duration());w.modified=false;w.addSubtitle();check(w.subtitles.size()==1&&!w.modified,"no room add leaves document clean");
+ // v1.3.1 interaction regressions.
+ for(int jitter:{0,2,-2}) {
+    seed();t->setSnapping(true);w.subtitles[0].startMs=1030;w.subtitles[0].endMs=3030;w.refreshTable();
+    r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(jitter,34));
+    check(w.subtitles[0].startMs==1030&&w.subtitles[0].endMs==3030&&w.subtitles[0].trackId==second,"vertical snapping and jitter preserve exact times");
+ }
+ seed();t->setSnapping(true);r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(195,34));
+ check(w.subtitles[0].endMs==5000&&w.subtitles[0].trackId==second,"diagonal snapping");
+ seed();w.subtitles[0].endMs=9000;w.refreshTable();r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(0,34));
+ check(w.subtitles[0].startMs==1000&&w.subtitles[0].endMs==9000&&w.subtitles[0].trackId==second,"out of media vertical move retains duration");
+ for(int zoom:{10,50,100}) {
+    seed();w.subtitles[0].endMs=1200;w.refreshTable();t->setZoom(zoom);r=t->cueRect(0);t->setPosition(1000);
+    check(t->cueMode(0,r.center(),false)==TimelineWidget::MoveCue,"short cue retains central move area");
+    drag(t,r.center(),r.center()+QPoint(20,0));check(w.subtitles[0].startMs==1000+20*zoom&&w.subtitles[0].endMs==1200+20*zoom,"short cue overlapping playhead moves");
+    check(t->cueMode(0,t->cueRect(0).topLeft(),true)==TimelineWidget::MoveCue,"Alt forces move");
+    if(r.width()>=6)check(t->cueMode(0,t->cueRect(0).topLeft(),false)==TimelineWidget::TrimStart,"adaptive short cue trim");
+ }
+ for(int cleanup=0;cleanup<3;++cleanup) {
+    seed();r=t->cueRect(0);mouse(t,QEvent::MouseButtonPress,r.center());mouse(t,QEvent::MouseMove,r.center()+QPoint(20,0));
+    if(cleanup==0){QFocusEvent e(QEvent::FocusOut);QApplication::sendEvent(t,&e);}
+    else if(cleanup==1)t->setMedia(false,QString());else t->setZoom(20);
+    check(!t->isInteracting()&&!w.modified&&w.subtitles[0].startMs==1000,"focus media zoom cancel proposal");t->setMedia(true,"fixture");
+ }
+ seed();w.subtitles[1]=w.subtitles[0];w.refreshTable();table->selectRow(0);table->setCurrentCell(0,3);r=t->cueRect(0);
+ check(t->hitCue(r.center())==0,"selected overlapping cue receives edit");
+ for(qint64 pos:{0LL,4000LL,7900LL}) {
+    seed();w.seek(pos);w.findChild<QComboBox*>("trackSelector")->setCurrentIndex(1);w.modified=false;w.addSubtitle();
+    check(w.subtitles.size()==3&&w.subtitles.last().startMs==pos&&w.subtitles.last().endMs==qMin(pos+2000,8000LL)&&w.subtitles.last().trackId==second&&w.modified,"add at playhead on chosen track");
+    check(w.subtitles[0].startMs==1000&&w.subtitles[1].endMs==6000,"add retains existing cues");
+ }
+ seed();table->selectRow(0);w.addTrack();check(w.findChild<QComboBox*>("trackSelector")->currentData().toULongLong()==w.tracks.last().id,"new track remains selected");w.tracks.resize(2);w.refreshTracks();
  seed();w.subtitles[1].startMs=1500;w.subtitles[1].endMs=2500;w.refreshTable();
  table->item(0,3)->setText("top edited");w.syncPosition(2000);
  check(w.findChild<QLabel*>("currentSubtitle")->text()=="top edited","cell edit preserves track priority in rebuilt lookup");
@@ -128,6 +160,11 @@ static void run(){
     check(index.find(50000)==n-1,"extreme overlap deterministic");
     w.subtitles=overlapping;clock.restart();w.refreshTable();auto refresh=clock.elapsed();
     clock.restart();for(int i=0;i<1000;++i)w.syncPosition(i);auto sync=clock.elapsed();
+    t->setZoom(100);t->horizontalScrollBar()->setValue(0);t->setPosition(0);t->setSnapping(true);
+    auto block=t->cueRect(n-1);mouse(t,QEvent::MouseButtonPress,block.center());clock.restart();
+    for(int i=0;i<100;++i){mouse(t,QEvent::MouseMove,block.center()+QPoint(20+i%10,0));t->viewport()->repaint();}
+    auto dragMs=clock.elapsed();t->cancelDrag();
+    qInfo()<<"DRAG_PERF"<<n<<"100_move_preview_paint_ms"<<dragMs;
     qInfo()<<"TRACK_PERF"<<n<<"index_ns"<<build<<"table_ms"<<refresh<<"1000_sync_ms"<<sync;
  }
  w.modified=false;

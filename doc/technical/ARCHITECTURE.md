@@ -53,3 +53,11 @@ SubtitleLookup 的活動集合以 (-trackOrder, startMs, documentRow) 排序，�
 Snapping 比較端點與候選在時間座標的差，容差為 8 * msPerPixel；候選包含其他 cue 端點、播放線、次刻度、0 與影片 duration。移動比較兩端，裁邊只比較所拖端點。套用後仍經合法範圍 clamp。30 ms 邊緣計時器可在游標不動時持續捲動，internalScroll 區分程式捲動，避免關閉 Auto Follow。播放線 seek 維持 50 ms 節流，release 精確定位。
 
 播放器狀態仍由 videoReady/updatePlaybackUiState 管理；載入、失敗及無媒體清除打軸起點、取消互動，定位入口另驗證 seekable。ApplicationDeactivate 隱藏字幕工具窗、ApplicationActivate 恢復；隱藏時仍更新幾何，維持縮放後 bounds，切換媒體期間隱藏，成功載入後再同步。Fit 與 Designer 的 16:9 預覽容器保留。正式建置要求 Qt 6.5+；qmake 使用獨立 generated-ui 路徑，避免本機舊 uic 標頭遮蔽。
+
+## v1.3.1 互動修正
+
+MoveCue 以螢幕水平位移達 QApplication::startDragDistance() 才啟用時間變動；垂直操作不執行 snap 或時間 clamp，也不啟動水平邊緣捲動。啟用水平移動後，時間差使用含水平捲軸的絕對座標；軌道命中包含垂直捲軸偏移。commitCueEdit 僅允許時間完全未變的超界字幕跨軌，其他時間修改仍驗證影片邊界。
+
+cueMode 共用於游標與按下判定，邊緣為 min(5, width/4) px，小於 6 px 或 Alt 強制 MoveCue。hitCue 與繪圖均依選取優先、起點及文件列決定堆疊；刻度 y<30 只操作播放線，內容裁切於 y>=30。失焦取消 proposal，setMedia(false)、dataChanged、setZoom 保留取消行為。
+
+繪圖在原有排序後以反向遍歷略過完全相同且被遮住的不透明畫面矩形，保留部分重疊與選取優先；不修改字幕資料或時間。mouseMove 仍以 O(n) 搜尋 snapping 及預覽，只有提交才重建字幕表格及完整時間索引。新增字幕使用 player.position()，成功才設定 modified 並刷新、選取新列。

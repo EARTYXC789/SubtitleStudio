@@ -3,12 +3,15 @@
 #include <QPaintEvent>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QFocusEvent>
 #include <QScrollBar>
 #include <QTimer>
 #include <QApplication>
 #include <QHash>
 #include <algorithm>
 #include <climits>
+#include <set>
+#include <tuple>
 
 TimelineWidget::TimelineWidget(const QVector<SubtitleItem> *data, QWidget *parent)
     : QAbstractScrollArea(parent), items(data), edgeTimer(new QTimer(this)) {
@@ -89,14 +92,27 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         std::stable_sort(visibleRows.begin(),visibleRows.end(),[this](int a,int b){return (*items)[a].startMs<(*items)[b].startMs;});
         visibleRowsDirty=false;
     }
+    p.setClipRect(QRect(labelWidth,30,qMax(0,viewport()->width()-labelWidth),qMax(0,viewport()->height()-30)));
     auto drawCue=[&](const QRect &r,const QString &text,bool highlight,bool invalid=false) {
         p.setPen(QPen(QColor(invalid?"#ef6464":"#60a5fa"),highlight?3:1));
-        p.setBrush(highlight?QColor("#344f73"):QColor("#26364a"));p.drawRect(r.adjusted(1,1,-1,-1));
+        p.setBrush(highlight?QColor("#344f73"):QColor("#26364a"));p.drawRect(r.adjusted(0,1,0,-1));
         p.setPen(QColor("#e1e8f0"));auto visible=r.intersected(QRect(labelWidth,0,viewport()->width()-labelWidth,viewport()->height()));
         p.drawText(visible.adjusted(5,0,-5,0),Qt::AlignVCenter,fontMetrics().elidedText(text.simplified(),Qt::ElideRight,qMax(0,visible.width()-10)));
     };
-    for(int row:visibleRows) if(!(moved && row==editRow) && event->region().intersects(cueRect(row)))
-        drawCue(cueRect(row),(*items)[row].text,selected.contains(row));
+    // Exact screen rectangles are opaque. Draw only the topmost identical
+    // rectangle, retaining selected-cue precedence and all partial overlaps.
+    QVector<int> order, paintRows;
+    for(int row:visibleRows)if(!selected.contains(row))order.append(row);
+    for(int row:visibleRows)if(selected.contains(row))order.append(row);
+    std::set<std::tuple<int,int,int>> covered;
+    for(auto it=order.crbegin();it!=order.crend();++it) {
+        int row=*it;
+        if(moved && row==editRow)continue;
+        auto r=cueRect(row);
+        if(event->region().intersects(r) && covered.emplace(r.x(),r.y(),r.width()).second)paintRows.append(row);
+    }
+    for(auto it=paintRows.crbegin();it!=paintRows.crend();++it)
+        drawCue(cueRect(*it),(*items)[*it].text,selected.contains(*it));
     if(moved && editRow>=0) {
         int lane=tracks?subtitleTrackIndex(*tracks,previewTrack):0;
         drawCue(timeRect(previewStart,previewEnd,lane),SubtitleItem::formatTime(previewStart)+" – "+SubtitleItem::formatTime(previewEnd)+"  "+original.text,true,!validEdit);
@@ -105,33 +121,34 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         auto r=timeRect(0,duration,laneCount);p.setPen(QColor("#68ad98"));p.setBrush(QColor("#284b44"));p.drawRect(r);
         p.drawText(r.intersected(viewport()->rect()).adjusted(5,0,-5,0),Qt::AlignVCenter,QString("%1 [00:00:00,000 – %2]").arg(videoName,SubtitleItem::formatTime(duration)));
     }
+    p.setClipRect(QRect(labelWidth,0,qMax(0,viewport()->width()-labelWidth),viewport()->height()));
     qint64 x=position/scale-offset+labelWidth;
     if(x>=labelWidth && x<viewport()->width()) {
         p.setPen(QPen(QColor("#ef6464"),2));p.drawLine(int(x),0,int(x),viewport()->height());p.setBrush(QColor("#ef6464"));
         p.drawPolygon(QPolygon({QPoint(int(x)-7,0),QPoint(int(x)+7,0),QPoint(int(x)+7,8),QPoint(int(x),15),QPoint(int(x)-7,8)}));
     }
     p.restore();p.fillRect(QRect(0,0,labelWidth,viewport()->height()),QColor("#232c39"));p.setPen(QColor("#c9d3e0"));
+    p.setClipRect(QRect(0,30,labelWidth,qMax(0,viewport()->height()-30)));
     for(int lane=0;lane<=laneCount;++lane) {
         QRect r(0,32+lane*34-verticalScrollBar()->value(),labelWidth-4,28);
         if(r.bottom()<30)continue;
         p.drawText(r.adjusted(6,0,-4,0),Qt::AlignVCenter,lane==laneCount?"V1  影片":tracks?(*tracks)[lane].name:QStringLiteral("S1"));
     }
-    p.fillRect(QRect(0,0,labelWidth,30),QColor("#232c39"));p.drawText(QRect(6,0,labelWidth-6,30),Qt::AlignVCenter,tr("字幕軌道"));
+    p.setClipping(false);p.fillRect(QRect(0,0,labelWidth,30),QColor("#232c39"));p.drawText(QRect(6,0,labelWidth-6,30),Qt::AlignVCenter,tr("字幕軌道"));
 }
 qint64 TimelineWidget::rawTimeAt(int x) const { return (qint64(x)-labelWidth+horizontalScrollBar()->value())*scale; }
 qint64 TimelineWidget::targetAt(int x) const { return qBound(qint64(0),rawTimeAt(x),duration); }
 void TimelineWidget::mousePressEvent(QMouseEvent *e) {
     if(e->button()!=Qt::LeftButton || e->pos().x()<labelWidth)return;
-    setFocus();pointer=pressPoint=e->pos();pressTime=rawTimeAt(pointer.x());moved=false;
+    setFocus();pointer=pressPoint=e->pos();pressTime=rawTimeAt(pointer.x());moved=false;horizontalDrag=false;
     const auto playX=position/scale-horizontalScrollBar()->value()+labelWidth;
-    if(seeking && (e->pos().y()<30 || qAbs(pointer.x()-playX)<=7)) {
+    if(seeking && (e->pos().y()<30 || (hitCue(pointer)<0 && qAbs(pointer.x()-playX)<=7))) {
         mode=Playhead;throttle.invalidate();edgeTimer->start();return;
     }
-    int hit=-1;
-    for(int i=0;i<items->size();++i) if(cueRect(i).contains(pointer) && (hit<0 || (*items)[i].startMs>=(*items)[hit].startMs))hit=i;
+    int hit=hitCue(pointer);
     if(hit>=0) {
         emit subtitleClicked(hit);editRow=hit;original=(*items)[hit];previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
-        auto r=cueRect(hit);mode=qAbs(pointer.x()-r.left())<=5?TrimStart:qAbs(pointer.x()-r.right())<=5?TrimEnd:MoveCue;
+        mode=cueMode(hit,pointer,e->modifiers().testFlag(Qt::AltModifier));
         validEdit=true;edgeTimer->start();return;
     }
     if(seeking)emit seekRequested(targetAt(pointer.x()));
@@ -154,14 +171,17 @@ void TimelineWidget::updateDrag() {
     }
     if(!moved && (pointer-pressPoint).manhattanLength()<QApplication::startDragDistance())return;
     moved=true;
-    qint64 delta=rawTimeAt(pointer.x())-pressTime;
+    if(qAbs(pointer.x()-pressPoint.x())>=QApplication::startDragDistance())horizontalDrag=true;
+    qint64 delta=horizontalDrag?rawTimeAt(pointer.x())-pressTime:0;
     previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
     const qint64 limit=!videoName.isEmpty()?duration:3599999999999LL;
     if(mode==MoveCue) {
         const auto length=original.endMs-original.startMs;
-        if(length>limit){validEdit=false;viewport()->update();return;}
-        previewStart=qBound(qint64(0),original.startMs+delta,limit-length);
-        previewStart=qBound(qint64(0),previewStart+snapDelta(previewStart,previewStart+length,true),limit-length);previewEnd=previewStart+length;
+        if(horizontalDrag) {
+            if(length>limit){validEdit=false;viewport()->update();return;}
+            previewStart=qBound(qint64(0),original.startMs+delta,limit-length);
+            previewStart=qBound(qint64(0),previewStart+snapDelta(previewStart,previewStart+length,true),limit-length);previewEnd=previewStart+length;
+        }
         if(tracks) { int lane=qBound(0,(pointer.y()-32+verticalScrollBar()->value())/34,int(tracks->size())-1);previewTrack=(*tracks)[lane].id; }
     } else if(mode==TrimStart) {
         previewStart=qBound(qint64(0),original.startMs+delta,qMax(qint64(0),qMin(limit,original.endMs-1)));
@@ -170,7 +190,7 @@ void TimelineWidget::updateDrag() {
         previewEnd=qBound(original.startMs+1,original.endMs+delta,qMax(original.startMs+1,limit));
         previewEnd=qBound(original.startMs+1,previewEnd+snapDelta(previewEnd,previewEnd,false),qMax(original.startMs+1,limit));
     }
-    validEdit=previewStart>=0 && previewEnd>previewStart && previewEnd<=limit;
+    validEdit=previewStart>=0 && previewEnd>previewStart && (previewEnd<=limit || (mode==MoveCue && !horizontalDrag));
     emit cuePreviewRequested(editRow,previewStart,previewEnd,previewTrack);viewport()->update();
 }
 void TimelineWidget::mouseMoveEvent(QMouseEvent *e) {
@@ -178,10 +198,11 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *e) {
     if(mode!=Idle){updateDrag();return;}
     viewport()->setCursor(Qt::ArrowCursor);
     if(pointer.x()<labelWidth)return;
-    for(int row=items->size()-1;row>=0;--row)if(cueRect(row).contains(pointer)){
-        auto r=cueRect(row);viewport()->setCursor(qAbs(pointer.x()-r.left())<=5 || qAbs(pointer.x()-r.right())<=5?Qt::SizeHorCursor:Qt::SizeAllCursor);return;
-    }
-    if(pointer.y()<30)viewport()->setCursor(Qt::PointingHandCursor);
+    if(pointer.y()<30){viewport()->setCursor(Qt::PointingHandCursor);return;}
+    int row=hitCue(pointer);
+    if(row>=0){viewport()->setCursor(cueMode(row,pointer,e->modifiers().testFlag(Qt::AltModifier))==MoveCue?Qt::SizeAllCursor:Qt::SizeHorCursor);return;}
+    const auto playX=position/scale-horizontalScrollBar()->value()+labelWidth;
+    if(seeking && qAbs(pointer.x()-playX)<=7)viewport()->setCursor(Qt::PointingHandCursor);
 }
 void TimelineWidget::mouseReleaseEvent(QMouseEvent *e) {
     if(mode==Idle || e->button()!=Qt::LeftButton)return;
@@ -197,7 +218,26 @@ void TimelineWidget::edgeScroll() {
     if(mode==Idle)return;
     internalScroll=true;
     const int dx=pointer.x()<labelWidth+20?-16:pointer.x()>viewport()->width()-20?16:0;
-    horizontalScrollBar()->setValue(horizontalScrollBar()->value()+dx);
+    if(mode!=MoveCue || horizontalDrag)horizontalScrollBar()->setValue(horizontalScrollBar()->value()+dx);
     if(mode!=Playhead){const int dy=pointer.y()<40?-10:pointer.y()>viewport()->height()-20?10:0;verticalScrollBar()->setValue(verticalScrollBar()->value()+dy);}
     internalScroll=false;updateDrag();
 }
+
+int TimelineWidget::hitCue(QPoint point) const {
+    if(point.x()<labelWidth || point.y()<30)return -1;
+    int hit=-1;
+    for(int i=0;i<items->size();++i)if(cueRect(i).contains(point)) {
+        if(hit<0 || (selected.contains(i)!=selected.contains(hit)?selected.contains(i):
+            ((*items)[i].startMs>(*items)[hit].startMs || ((*items)[i].startMs==(*items)[hit].startMs && i>hit))))hit=i;
+    }
+    return hit;
+}
+TimelineWidget::Mode TimelineWidget::cueMode(int row,QPoint point,bool forceMove) const {
+    auto r=cueRect(row);
+    if(forceMove || r.width()<6)return MoveCue;
+    const int edge=qMin(5,r.width()/4);
+    if(point.x()-r.left()<edge)return TrimStart;
+    if(r.right()-point.x()<edge)return TrimEnd;
+    return MoveCue;
+}
+void TimelineWidget::focusOutEvent(QFocusEvent *event) { cancelDrag();QAbstractScrollArea::focusOutEvent(event); }
