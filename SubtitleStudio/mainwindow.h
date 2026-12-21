@@ -37,6 +37,7 @@ private:
     QString createdWith = QString::fromLatin1(StudioVersion::display);
     qint64 restorePosition = -1;
     bool settingSource = false;
+    bool resumeAfterRelink = false;
     StudioProject projectData() const;
     bool saveProjectTo(const QString &path, QString &error);
     bool loadProjectFrom(const QString &path, QString &error);
@@ -44,17 +45,17 @@ private:
     bool exportSrtTo(const QString &path, QString &error) const;
     void openProject();
     void exportFile();
-    void applyVideoSource(const QString &path, qint64 position = 0);
+    void applyVideoSource(const QString &path, qint64 position = 0, bool resume = false);
     void relinkVideo(const QString &path);
     void restorePlaybackPosition();
     QUndoStack *history = nullptr;
     quint64 nextCueId = 1;
     void ensureCueIds();
     void executeEdit(const QString &label, std::function<void()> redo,
-                     std::function<void()> undo, bool refresh = true);
+                     std::function<void()> undo);
     int cueRow(quint64 id) const;
     void changeCues(const QString &label, const QVector<SubtitleItem> &before,
-                    const QVector<SubtitleItem> &after, bool refresh = true);
+                    const QVector<SubtitleItem> &after);
     bool insertCue(SubtitleItem cue);
     bool renameTrack(quint64 id, const QString &name);
     friend struct TrackChecks;
@@ -76,6 +77,7 @@ private:
     bool previewDirty = true;
     int updatePreviews(const QSet<int> &rows);
     QWidget *fullscreenWindow = nullptr;
+    QLabel *previewOverflow = nullptr;
     void toggleFullscreen();
     void hidePreviews();
     void setupEditingActions();
@@ -118,6 +120,7 @@ private:
     int activeRow = -1;
     SubtitleLookup lookup;
     void refreshTable();
+    void updateCueCells(int row);
     void updateState();
     bool confirmChanges();
     bool saveFile(bool saveAs = false);

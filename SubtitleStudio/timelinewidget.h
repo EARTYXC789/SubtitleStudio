@@ -23,6 +23,7 @@ public:
     void setSelection(const QSet<int> &rows);
     void setZoom(int millisecondsPerPixel);
     bool isInteracting() const { return mode != Idle; }
+    bool isScrubbing() const { return mode == Playhead; }
     int zoomValue() const { return int(scale); }
     bool snappingEnabled() const { return snapping; }
     bool autoFollowEnabled() const { return follow; }
@@ -49,12 +50,15 @@ protected:
     void keyPressEvent(QKeyEvent *) override;
     void resizeEvent(QResizeEvent *) override;
     void focusOutEvent(QFocusEvent *event) override;
+    bool viewportEvent(QEvent *event) override;
 private:
     enum Mode { Idle, Playhead, MoveCue, TrimStart, TrimEnd } mode = Idle;
     bool follow = true, internalScroll = false, seeking = false, snapping = true, moved = false, validEdit = false;
     QString videoName;
     QElapsedTimer throttle;
     QTimer *edgeTimer;
+    QTimer *seekTimer;
+    qint64 pendingSeek = -1, lastSeek = -1;
     QPoint pressPoint, pointer;
     qint64 pressTime = 0, previewStart = 0, previewEnd = 0;
     quint64 previewTrack = 1;
@@ -70,6 +74,8 @@ private:
     void updateDrag();
     void edgeScroll();
     void cancelDrag();
+    void flushSeek();
+    void resetSeek();
     void updateRanges();
     QRect cueRect(int row) const;
     QRect timeRect(qint64 start, qint64 end, int lane) const;

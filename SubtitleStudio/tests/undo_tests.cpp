@@ -31,19 +31,33 @@ static void run(){
  check(w.findChild<QAction*>("actionRedo")->shortcuts().contains(QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_Z))
     &&w.findChild<QAction*>("actionRedo")->shortcuts().contains(QKeySequence(Qt::CTRL|Qt::Key_Y)),"both redo shortcuts");
  auto reset=[&]{w.modified=false;w.newFile();};
+ auto importCue=[&](const SubtitleItem &value) {
+    const QString path=dir.filePath("single-cue.srt");
+    check(SrtFileHandler::save(path,{value},error)&&w.importSrtFrom(path,false,error),
+          "offline insertion through SRT import");
+ };
  auto cue=[&](quint64 id)->SubtitleItem {for(const auto &c:w.subtitles)if(c.id==id)return c;check(false,"stable ID exists");return {};};
- w.insertCue({1,100,1100,"one",1});const auto first=w.subtitles[0].id;
+ importCue({1,100,1100,"one",1});const auto first=w.subtitles[0].id;
  check(w.modified&&w.history->count()==1,"insert command dirty");w.history->undo();check(w.subtitles.isEmpty()&&!w.modified,"undo insertion returns clean");
  w.history->redo();check(cue(first).text=="one"&&w.modified,"redo stable identity");
  check(w.saveProjectTo(dir.filePath("project.ssp"),error)&&!w.modified,"project save marks clean");
  w.projectName="Custom project name";check(w.saveProjectTo(dir.filePath("renamed-file.ssp"),error),"Save As with independent project name");
  StudioProject named;check(ProjectFile::load(w.currentPath,named,error)&&named.name=="Custom project name","save preserves project name independently of filename");
- table->item(0,3)->setText("edited");check(w.history->count()==2&&cue(first).text=="edited","text edit command");
+ table->setCurrentCell(0,3);
+ table->selectRow(0);
+ auto *textCell=table->item(0,3);
+ auto selectionPreserved=[&] {
+    const auto selected=table->selectionModel()->selectedRows();
+    return table->item(0,3)==textCell && table->currentRow()==0
+        && selected.size()==1 && selected.first().row()==0;
+ };
+ table->item(0,3)->setText("edited");check(w.history->count()==2&&cue(first).text=="edited"&&selectionPreserved(),"local text edit");
  w.history->undo();check(cue(first).text=="one"&&!w.modified&&!w.isWindowModified(),"undo back to saved state");
- w.history->redo();check(w.modified&&w.isWindowModified(),"redo dirty title");
+ check(selectionPreserved()&&table->item(0,3)->text()=="one","text undo keeps selection and updates cell");
+ w.history->redo();check(w.modified&&w.isWindowModified()&&selectionPreserved()&&table->item(0,3)->text()=="edited","text redo keeps selection and updates cell");
  w.history->undo();table->item(0,3)->setText("branch");check(!w.history->canRedo(),"new edit clears redo branch");
  const int count=w.history->count();table->item(0,3)->setText("branch");check(w.history->count()==count,"no-op no command");
- check(w.commitCueEdit(0,200,1200,1),"edit time");w.history->undo();check(cue(first).startMs==100&&cue(first).endMs==1100,"time undo");w.history->redo();check(cue(first).startMs==200,"time redo");
+ check(w.commitCueEdit(0,200,1200,1)&&selectionPreserved(),"local time edit");w.history->undo();check(cue(first).startMs==100&&cue(first).endMs==1100&&selectionPreserved(),"time undo");w.history->redo();check(cue(first).startMs==200&&selectionPreserved(),"time redo");
  const auto chosen=w.trackSelector->currentData().toULongLong();w.addTrack();const auto second=w.tracks.last().id;
  check(w.trackSelector->currentData().toULongLong()==chosen,"add retains editing track");w.history->undo();check(w.tracks.size()==1,"add track undo");w.history->redo();check(w.tracks.last().id==second,"add track redo identity");
  check(w.renameTrack(second,"Translated"),"rename track");w.history->undo();check(w.tracks.last().name!="Translated","rename undo");w.history->redo();check(w.tracks.last().name=="Translated","rename redo");
@@ -51,7 +65,7 @@ static void run(){
  check(w.commitCueEdit(0,200,1200,second),"cross track edit");w.history->undo();check(cue(first).trackId==1,"cross track undo");w.history->redo();
  int beforeDelete=w.history->count();check(w.deleteTrack(second)&&w.history->count()==beforeDelete+1&&cue(first).trackId==1,"atomic delete track reassign");
  w.history->undo();check(w.tracks[0].id==second&&cue(first).trackId==second&&w.trackSelector->currentData().toULongLong()==second,"delete track undo restores order assignments and selection");w.history->redo();check(w.tracks.size()==1,"delete track redo");
- w.insertCue({2,2000,3000,"two",1});const auto secondCue=w.subtitles.last().id;
+ importCue({2,2000,3000,"two",1});const auto secondCue=w.subtitles.last().id;
  const int beforeShift=w.history->count();check(w.shiftTimes(100,false,error)&&w.history->count()==beforeShift+1,"batch shift one command");
  w.history->undo();check(cue(first).startMs==200&&cue(secondCue).startMs==2000,"batch shift undo");w.history->redo();check(cue(first).startMs==300&&cue(secondCue).startMs==2100,"batch shift redo");
  check(!w.shiftTimes(-400,false,error)&&w.history->count()==beforeShift+1,"invalid shift no history");
@@ -71,16 +85,16 @@ static void run(){
  check(!w.saveProjectTo(dir.filePath("absent/save.ssp"),error)&&w.currentPath==originalPath&&w.modified&&w.history->count()==oldCount,"failed save preserves clean state and path");
  w.relinkVideo(dir.filePath("missing.mp4"));check(w.modified&&w.videoPath.endsWith("missing.mp4")&&w.subtitles.size()==1,"missing media relink keeps cues");w.history->undo();check(w.videoPath.isEmpty(),"relink undo");w.history->redo();
  check(w.saveProjectTo(dir.filePath("missing-media.ssp"),error),"save missing-media project");
- w.insertCue({2,100,200,"temporary",1});check(w.loadProjectFrom(dir.filePath("missing-media.ssp"),error)&&w.subtitles.size()==1&&w.history->count()==0&&!w.modified&&!w.videoReady(),"open replaces document and clears history retains missing media cues");
+ importCue({2,100,200,"temporary",1});check(w.loadProjectFrom(dir.filePath("missing-media.ssp"),error)&&w.subtitles.size()==1&&w.history->count()==0&&!w.modified&&!w.videoReady(),"open replaces document and clears history retains missing media cues");
  check(w.exportSrtTo(dir.filePath("clean-export.srt"),error)&&!w.modified&&w.history->isClean(),"SRT export preserves clean state");
- const auto restoredId=w.subtitles[0].id;w.insertCue({2,1,2,"new after load",1});check(w.subtitles.last().id!=restoredId,"allocator resumes beyond loaded IDs");w.history->undo();
+ const auto restoredId=w.subtitles[0].id;importCue({2,1,2,"new after load",1});check(w.subtitles.last().id!=restoredId,"allocator resumes beyond loaded IDs");w.history->undo();
  w.findChild<QComboBox*>("timelineZoom")->setCurrentIndex(2);
  w.findChild<QCheckBox*>("snapping")->setChecked(false);w.findChild<QCheckBox*>("autoFollow")->setChecked(false);
  check(!w.modified,"view options stay clean");check(w.saveProjectTo(dir.filePath("view.ssp"),error),"save view state");
  w.findChild<QComboBox*>("timelineZoom")->setCurrentIndex(0);w.findChild<QCheckBox*>("snapping")->setChecked(true);
  check(w.loadProjectFrom(dir.filePath("view.ssp"),error)&&w.timeline->zoomValue()==200&&!w.timeline->snappingEnabled()&&!w.timeline->autoFollowEnabled(),"view options restored");
  reset();check(w.history->count()==0&&w.subtitles.isEmpty()&&w.videoPath.isEmpty(),"new clears media and history");
- for(int i=0;i<205;++i)w.insertCue({i+1,i*100LL,i*100LL+50,"capacity",1});
+ for(int i=0;i<205;++i)importCue({i+1,i*100LL,i*100LL+50,"capacity",1});
  check(w.history->count()==200,"history capacity enforced");for(int i=0;i<200;++i)w.history->undo();check(w.subtitles.size()==5,"evicted history leaves correct base state");
  for(int i=0;i<200;++i)w.history->redo();check(w.subtitles.size()==205,"capacity redo");
  reset();w.relinkVideo(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4"));

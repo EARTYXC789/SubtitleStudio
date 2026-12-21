@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "timelinewidget.h"
+#include "aspectratiowidget.h"
 #include "srtfilehandler.hpp"
 #include <QApplication>
 #include <QAction>
@@ -12,6 +13,9 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <QTimer>
+#include <QPointer>
+#include <QVideoWidget>
+#include <QVideoSink>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QLabel>
@@ -42,6 +46,37 @@ static void run(){
  w.player->setSource(QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4")));
  check(waitFor([&]{return w.videoReady()&&w.player->isSeekable();}),"video loaded");w.player->pause();
  auto seed=[&]{w.seek(0);w.subtitles={{1,1000,3000,"move",1},{2,5000,6000,"anchor",second}};w.refreshTable();w.modified=false;t->setZoom(10);t->setSnapping(false);t->horizontalScrollBar()->setValue(0);t->verticalScrollBar()->setValue(0);t->setPosition(0);};
+ // The same pending-seek cleanup applies to release, focus loss and source changes.
+ {
+    TimelineWidget scrub(&cues);
+    scrub.resize(480,150);
+    scrub.setMedia(true,"first");
+    scrub.setDuration(10000);
+    scrub.setZoom(10);
+    QVector<qint64> seeks;
+    QObject::connect(&scrub,&TimelineWidget::seekRequested,&scrub,[&](qint64 time){seeks.append(time);});
+    const QPoint origin(TimelineWidget::labelWidth+40,5);
+    for (int cleanup : {0,1,2}) {
+        seeks.clear();
+        mouse(&scrub,QEvent::MouseButtonPress,origin);
+        mouse(&scrub,QEvent::MouseMove,origin+QPoint(10,0));
+        scrub.throttle.restart();
+        mouse(&scrub,QEvent::MouseMove,origin+QPoint(20,0));
+        check(seeks==QVector<qint64>{500}&&scrub.seekTimer->isActive(),"last move is queued");
+        if (cleanup==0) {
+            check(waitFor([&]{return seeks.size()==2;}),"timer delivers stationary scrub");
+            mouse(&scrub,QEvent::MouseButtonRelease,origin+QPoint(20,0));
+            check(seeks==QVector<qint64>{500,600},"release at last target does not duplicate seek");
+        } else if (cleanup==1) {
+            QFocusEvent focusOut(QEvent::FocusOut);
+            QApplication::sendEvent(&scrub,&focusOut);
+        } else {
+            scrub.setMedia(true,"second");
+        }
+        check(!scrub.isInteracting()&&!scrub.seekTimer->isActive()&&scrub.pendingSeek<0,
+              "scrub cleanup clears pending seek and timer");
+    }
+ }
  seed();w.seek(1500);
  QEvent deactivate(QEvent::ApplicationDeactivate);QApplication::sendEvent(qApp,&deactivate);
  check(w.previewLabels.value(w.subtitles[0].id)->isHidden(),"overlay hides while application inactive");
@@ -147,6 +182,41 @@ static void run(){
  check(w.moveTrack(second,-1),"raise lower track");w.syncPosition(2000);
  check(w.findChild<QLabel*>("currentSubtitle")->text()=="anchor","window preview follows track reorder");
  check(w.moveTrack(second,1),"restore priority");
+ w.subtitles={{1,1000,3000,"bottom",second},
+              {2,1000,3000,"Top subtitle with several words\nSecond line",1}};
+ w.refreshTable();
+ auto *video=w.findChild<QVideoWidget*>("videoWidget");
+ auto *overflow=w.findChild<QLabel*>("previewOverflow");
+ auto checkOverlay=[&] {
+    w.syncPosition(2000);
+    w.positionSubtitle();
+    const QRect fit=AspectRatioWidget::fitRect(QRect(video->mapToGlobal(QPoint()),video->size()),
+                                               video->videoSink()->videoSize());
+    auto *lower=w.previewLabels.value(w.subtitles[0].id);
+    auto *upper=w.previewLabels.value(w.subtitles[1].id);
+    check(upper&&lower&&!upper->isHidden()&&!lower->isHidden(),"both preview labels fit");
+    check(fit.contains(upper->geometry())&&fit.contains(lower->geometry())
+          &&upper->geometry().bottom()<lower->geometry().top(),"Fit bounds and track order");
+    check(upper->height()>upper->fontMetrics().height()&&upper->font().pixelSize()>=10,
+          "multiline text and minimum size retained");
+ };
+ w.resize(1120,820);QApplication::processEvents();checkOverlay();
+ w.toggleFullscreen();QApplication::processEvents();checkOverlay();
+ w.toggleFullscreen();QApplication::processEvents();
+ w.resize(900,680);QApplication::processEvents();checkOverlay();
+ w.subtitles[0].text=QString("Line\n").repeated(500)+"Last";
+ w.refreshTable();w.syncPosition(2000);
+ check(!w.previewLabels.value(w.subtitles[1].id)->isHidden()
+       &&w.previewLabels.value(w.subtitles[0].id)->isHidden()&&!overflow->isHidden(),
+       "oversized lower track is hidden with an overflow notice");
+ w.subtitles={{1,1000,2000,"first",1},{2,2000,3000,"later",1}};
+ w.refreshTable();w.syncPosition(1500);
+ QPointer<QLabel> reusable=w.previewLabels.value(w.subtitles[0].id);
+ check(!reusable.isNull(),"first cue has an overlay");
+ w.syncPosition(2500);
+ check(w.previewLabels.value(w.subtitles[1].id)==reusable.data(),"inactive widget reused by the next cue");
+ w.subtitles.clear();w.refreshTable();
+ check(reusable.isNull()&&w.previewLabels.isEmpty(),"removing cues releases overlays");
  seed();table->item(0,4)->setData(Qt::UserRole,QVariant::fromValue(second));check(w.subtitles[0].trackId==second&&t->lanes[0]==1,"table track edit updates timeline");
  w.subtitles=cues;w.refreshTable();
  QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"delete confirmation");box->button(QMessageBox::Cancel)->click();});

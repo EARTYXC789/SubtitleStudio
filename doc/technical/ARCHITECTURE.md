@@ -1,4 +1,4 @@
-# 架構與資料流 — v1.5.1-beta
+# 架構與資料流 — v1.5.2-beta
 
 MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<SubtitleTrack>`、穩定 ID 配置器、專案路徑與影片來源。表格、時間軸、預覽和查找索引皆由此模型更新；表格不開啟排序。`StudioProject` 是儲存／載入邊界的值物件，不是第二份持續同步的編輯模型。
 
@@ -28,7 +28,7 @@ MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<Subtitl
 
 不為每次編輯複製整份專案，也不在滑鼠 move 時寫入歷史。SRT 替換確實影響全部字幕，故該命令保存被替換字幕；合併只保存新增字幕。ID 配置器單調遞增、Undo 不回收 ID，避免新分支重用識別碼。重開會恢復持久化的下一個 ID。整數 ID 使用 JSON 精確整數範圍，耗盡時拒絕配置。
 
-命令直接套用已接受的模型值，Undo/Redo 不重新驗證影片長度，避免影片變更後破壞舊狀態。套用後刷新表格、時間軸、索引與預覽。表格文字首次提交只回填該儲存格，保留既有編輯器和游標；之後 history replay 可刷新整表。`changeCues()` 用 ID→列索引一次對照，避免批次套用逐筆全表搜尋。
+命令直接套用已接受的模型值，Undo/Redo 沿用既有時間與 ID。單筆 `changeCues()` 以 ID 定位後更新原列、預覽及時間軸，保留選取。時間或軌道變更才重建查找索引。批次套用以 ID→列索引一次對照，結構變更共用整表刷新。
 
 QUndoStack 的 indexChanged／cleanChanged 驅動修改狀態。新建／開啟清空歷史；成功儲存 setClean；匯出與純播放／操作狀態不影響歷史。Undo 回到儲存位置會清除星號。Qt 編輯器透過原生 ShortcutOverride 處理自己的 Undo/Redo。堆疊銷毀前解除連接並刪除，再釋放 Ui，防止 clear 發出的訊號存取已釋放 UI。
 
@@ -42,9 +42,9 @@ QUndoStack 的 indexChanged／cleanChanged 驅動修改狀態。新建／開啟�
 
 時間軸固定 96 px 左欄，字幕與 V1 共用 `x = 96 + time/scale - scroll`。拖曳只保留 proposal；release 發出 cueEditRequested，MainWindow 驗證實際差異後建立一筆命令。Escape、失焦、setMedia(false)、dataChanged、setZoom 取消提案及邊緣計時器。移動／裁邊必須超過系統水平閾值才執行 snap 或 clamp；純垂直與微晃不改時間。cue press 不啟動 edgeTimer，真正拖曳後才啟動，edgeScroll 再檢查 moved；播放線維持定位與邊緣捲動。
 
-Snapping 為 8 px 容差，候選含其他 cue 端點、播放線、次刻度、0 與影片結尾。30 ms timer 的 internalScroll 區分程式與手動捲動，維持 Auto Follow；播放線 seek 每 50 ms 節流，放開精確定位。Alt 強制移動，小於 6 px 區塊直接移動，其他邊緣寬 min(5,width/4)。
+Snapping 為 8 px 容差，候選含其他 cue 端點、播放線、次刻度、0 與影片結尾。30 ms timer 的 internalScroll 區分程式與手動捲動，維持 Auto Follow。播放線 seek 以 50 ms 節流，單次計時器補送最後等待目標，放開即送出不同的最終位置。取消、失焦、來源切換與元件釋放清理計時器。Alt 強制移動，小於 6 px 區塊直接移動，其他邊緣寬 min(5,width/4)。
 
-可見 cue 僅於資料、捲動、縮放、尺寸變更後重算。播放只重繪播放線前後細條，dirty region 過濾不相交矩形。同像素位置／相同選取不重繪。保留 v1.3.1 反向略過完全重複且被遮住的不透明矩形優化；不改字幕模型或順序。拖曳預覽／吸附 O(n)，提交才重建完整索引與表格。本版未執行效能測試，不作 FPS 或效能提升保證。
+可見 cue 僅於資料、捲動、縮放、尺寸變更後重算。播放只重繪播放線前後細條，dirty region 過濾不相交矩形。同像素位置與相同選取略過重繪。保留 v1.3.1 跳過完全重複且被遮住的不透明矩形的繪圖邏輯。拖曳預覽與吸附維持 O(n)，提交後更新受影響列與時間索引。活動列與優先順序穩定時，播放位置更新沿用字幕排序與版面。
 
 videoReady 與 updatePlaybackUiState 控制影片相依操作，入口仍有守衛。EndOfMedia 可重播與定位，載入／錯誤清除 F1 起點。QSignalBlocker 防止程式填表／背景高亮／回填滑桿形成修改循環。編輯器可見時暫緩高亮與自動捲動。ApplicationDeactivate 隱藏字幕工具窗，恢復時重新定位；預覽使用來源尺寸與 KeepAspectRatio 計算內容矩形。
 
@@ -52,7 +52,7 @@ QObject 子物件由 parent 擁有，延遲 callback 帶 this context。正式�
 
 ## v1.5 預覽與直接編輯
 
-findAll 回傳全部活動列；同時起訖事件先結束再開始，遵守半開區間。MainWindow 按軌道與同軌優先順序排列，拖曳時以提案覆寫單筆時間與軌道。previewLabels 以穩定 ID 延遲建立，離開活動區間後可重用，最多保留八個閒置工具窗，刪除字幕時釋放對應視窗；文字不變不重設。尺寸依字型量測、限制 Fit 內容範圍，高度不足時依優先序分配可用行高，隱藏放不下的字幕。trackcolor.hpp 共用配色，不新增專案欄位。currentSubtitle 為隱藏的相容狀態標籤，不負責實際疊加。
+findAll 回傳全部活動列，同時起訖事件先結束再開始，遵守半開區間。MainWindow 按軌道與同軌優先順序排列，拖曳時以提案覆寫單筆時間與軌道。previewLabels 以穩定 ID 延遲建立，離開活動區間後可重用，最多保留八個閒置工具窗。刪除字幕時釋放對應視窗，文字相同時沿用原值。一般預覽與全螢幕以相同的 Fit 矩形、字型和換行規則量測及繪製字幕。在 10 邏輯像素下找出可完整顯示的優先字幕，有餘裕時一併放大，隱藏其餘字幕並顯示提示。trackcolor.hpp 共用配色。currentSubtitle 提供隱藏的相容狀態標籤。
 
 全螢幕將原 previewAspectContainer 暫移到主視窗擁有的獨立 QWidget；原 videoSurface、QVideoWidget、QMediaPlayer 與音訊輸出均保留。字幕工具窗暫改 owner。返回時插回 previewPanelLayout 原位置，轉回 owner，視窗 deleteLater；關閉事件／Esc 都走同一還原入口，主編輯視窗狀態不變。
 

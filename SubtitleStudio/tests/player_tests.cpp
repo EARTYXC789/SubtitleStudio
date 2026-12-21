@@ -12,6 +12,9 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <QDebug>
+#include <QClipboard>
+#include <QMimeData>
+#include <QToolButton>
 #include <cstdlib>
 static void check(bool ok,const char *why) { if(!ok) { qCritical()<<why; std::exit(1); } }
 static bool waitFor(const std::function<bool()> &f) { QElapsedTimer t;t.start();while(!f()&&t.elapsed()<8000){QApplication::processEvents();QThread::msleep(10);}return f(); }
@@ -33,11 +36,41 @@ static void run() {
  check(!w.findChild<QAction*>("actionMarkStart")->isEnabled()&&!w.findChild<QAction*>("actionMarkEnd")->isEnabled(),"no video shortcuts disabled");
  add->trigger();w.addSubtitle();w.markStart();w.markEnd();w.seek(1000);
  check(w.subtitles.isEmpty()&&w.pendingStart<0,"no media guards including direct calls");
+ auto *mime = new QMimeData;
+ mime->setData("application/x-subtitlestudio-cues+json",
+    R"({"version":1,"cues":[{"start":0,"end":500,"lane":0,"text":"one"},{"start":100,"end":700,"lane":1,"text":"two"}]})");
+ QApplication::clipboard()->setMimeData(mime);
+ w.refreshClipboard();
+ w.addTrack();
+ w.history->setClean();
+ auto *paste=w.findChild<QAction*>("actionPasteCues");
+ const auto nextId=w.nextCueId;
+ const auto editIndex=w.history->index();
+ const auto editCount=w.history->count();
+ check(!paste->isEnabled()&&w.clipboardItems.size()==2,"no media disables a valid multi-track clipboard");
+ paste->trigger();
+ w.pasteSubtitles(0,1);
+ w.addSubtitleAt(0,1);
+ check(!w.insertCue({1,0,100,"blocked",1}),"internal insertion rejects missing video");
+ w.toggleFullscreen();
+ check(!w.fullscreenWindow&&!w.findChild<QToolButton*>("fullscreenButton")->isEnabled(),
+       "no media disables fullscreen");
+ check(w.subtitles.isEmpty()&&w.nextCueId==nextId&&w.history->index()==editIndex
+       &&w.history->count()==editCount&&!w.modified,"no-media operations preserve allocator and history");
  for(auto name:{"actionOpen","actionImport","actionSave"})check(w.findChild<QAction*>(name)->isEnabled(),"independent operations retained");
  auto fixture=QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4"));
  w.player->setSource(fixture);
  check(!add->isEnabled(),"loading disabled");
  check(waitFor([&]{return add->isEnabled()&&w.player->isSeekable();}),"loaded enables");
+ check(paste->isEnabled(),"loading a valid video immediately enables paste");
+ w.pasteSubtitles(0,w.tracks.last().id);
+ w.pasteSubtitles(w.player->duration()-600,1);
+ check(w.subtitles.isEmpty()&&w.nextCueId==nextId&&w.history->index()==editIndex
+       &&w.history->count()==editCount&&!w.modified,"batch rejection is atomic for track and time bounds");
+ w.pasteSubtitles(0,1);
+ check(w.subtitles.size()==2&&w.subtitles[0].id==nextId&&w.subtitles[1].id==nextId+1
+       &&w.history->index()==editIndex+1,"successful batch allocates both IDs in one command");
+ w.history->undo();
  w.player->play();check(waitFor([&]{return w.player->position()>100;}),"playing");
  w.player->pause();check(add->isEnabled(),"paused enabled");
  auto *tl=w.timeline;tl->setZoom(10);tl->setDuration(100000);tl->setPosition(0);
@@ -47,6 +80,7 @@ static void run() {
  event(QEvent::MouseButtonPress,0,Qt::LeftButton,Qt::LeftButton);
  for(int x=10;x<=200;x+=10)event(QEvent::MouseMove,x,Qt::NoButton,Qt::LeftButton);
  check(count<=2,"scrub seek throttled");
+ check(waitFor([&]{return final==2000;}),"stationary held playhead delivers last seek before release");
  event(QEvent::MouseButtonRelease,201,Qt::LeftButton,Qt::NoButton);
  check(final==2010&&w.player->position()==2010,"release exact seek");
  tl->setAutoFollow(true);tl->setPosition(50000);
@@ -64,6 +98,7 @@ static void run() {
  check(!add->isEnabled(),"switch immediately disables");
  check(waitFor([&]{return w.player->mediaStatus()==QMediaPlayer::InvalidMedia;}),"invalid media reported");
  check(!add->isEnabled()&&!w.findChild<QSlider*>("positionSlider")->isEnabled(),"error disables operations");
+ check(!paste->isEnabled(),"invalid media disables paste again");
  w.player->setSource(fixture);check(waitFor([&]{return add->isEnabled();}),"recovery loads");
  w.modified=false;
 }
