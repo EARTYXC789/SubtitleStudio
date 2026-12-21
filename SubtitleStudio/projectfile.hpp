@@ -60,7 +60,7 @@ public:
         for(const auto &v:o["tracks"].toArray()) {
             if(!v.isObject())return fail();
             auto t=v.toObject();
-            if(!integer(t["id"],1,maxId,n) || !t["name"].isString() || t["name"].toString().trimmed().isEmpty())return fail();
+            if(!integer(t["id"],1,maxId,n) || !t["name"].isString() || !subtitleTrackNameValid(p.tracks,t["name"].toString(),0,true))return fail();
             quint64 id=quint64(n);if(tracks.contains(id) || id>=p.nextTrackId)return fail();
             tracks.insert(id);p.tracks.append({id,t["name"].toString()});
         }

@@ -12,6 +12,11 @@
 #include <climits>
 #include <set>
 #include <tuple>
+#include <QWheelEvent>
+#include <QContextMenuEvent>
+#include <cmath>
+#include "subtitletimepolicy.hpp"
+#include "trackcolor.hpp"
 
 TimelineWidget::TimelineWidget(const QVector<SubtitleItem> *data, QWidget *parent)
     : QAbstractScrollArea(parent), edgeTimer(new QTimer(this)), items(data) {
@@ -52,7 +57,7 @@ void TimelineWidget::setPosition(qint64 value) {
         viewport()->update(QRect(int(px)-9,0,19,viewport()->height()));
 }
 void TimelineWidget::setSelection(const QSet<int> &rows) { if (selected==rows) return; selected=rows; viewport()->update(); }
-void TimelineWidget::setZoom(int value) { cancelDrag(); scale=qMax(1,value); updateRanges(); viewport()->update(); }
+void TimelineWidget::setZoom(int value) { cancelDrag(); scale=qBound(1,value,1000000); updateRanges(); viewport()->update(); }
 void TimelineWidget::updateRanges() {
     visibleRowsDirty=true;
     qint64 end=qMax(duration,qint64(1000));
@@ -63,6 +68,7 @@ void TimelineWidget::updateRanges() {
     horizontalScrollBar()->setPageStep(qMax(1,viewport()->width()-labelWidth));
     verticalScrollBar()->setRange(0,qMax(0,70+laneCount*34-viewport()->height()));
     internalScroll=false;
+    emit zoomChanged(int(scale));
 }
 QRect TimelineWidget::timeRect(qint64 start,qint64 end,int lane) const {
     const qint64 x=start/scale-horizontalScrollBar()->value()+labelWidth;
@@ -93,8 +99,8 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         visibleRowsDirty=false;
     }
     p.setClipRect(QRect(labelWidth,30,qMax(0,viewport()->width()-labelWidth),qMax(0,viewport()->height()-30)));
-    auto drawCue=[&](const QRect &r,const QString &text,bool highlight,bool invalid=false) {
-        p.setPen(QPen(QColor(invalid?"#ef6464":"#60a5fa"),highlight?3:1));
+    auto drawCue=[&](const QRect &r,const QString &text,bool highlight,bool invalid=false, quint64 trackId=1) {
+        p.setPen(QPen((invalid?QColor("#ef6464"):subtitleTrackColor(trackId)),highlight?3:1));
         p.setBrush(highlight?QColor("#344f73"):QColor("#26364a"));p.drawRect(r.adjusted(0,1,0,-1));
         p.setPen(QColor("#e1e8f0"));auto visible=r.intersected(QRect(labelWidth,0,viewport()->width()-labelWidth,viewport()->height()));
         p.drawText(visible.adjusted(5,0,-5,0),Qt::AlignVCenter,fontMetrics().elidedText(text.simplified(),Qt::ElideRight,qMax(0,visible.width()-10)));
@@ -112,10 +118,10 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         if(event->region().intersects(r) && covered.emplace(r.x(),r.y(),r.width()).second)paintRows.append(row);
     }
     for(auto it=paintRows.crbegin();it!=paintRows.crend();++it)
-        drawCue(cueRect(*it),(*items)[*it].text,selected.contains(*it));
+        drawCue(cueRect(*it),(*items)[*it].text,selected.contains(*it),false,(*items)[*it].trackId);
     if(moved && editRow>=0) {
         int lane=tracks?subtitleTrackIndex(*tracks,previewTrack):0;
-        drawCue(timeRect(previewStart,previewEnd,lane),SubtitleItem::formatTime(previewStart)+" – "+SubtitleItem::formatTime(previewEnd)+"  "+original.text,true,!validEdit);
+        drawCue(timeRect(previewStart,previewEnd,lane),SubtitleItem::formatTime(previewStart)+" – "+SubtitleItem::formatTime(previewEnd)+"  "+original.text,true,!validEdit,previewTrack);
     }
     if(!videoName.isEmpty() && duration>0) {
         auto r=timeRect(0,duration,laneCount);p.setPen(QColor("#68ad98"));p.setBrush(QColor("#284b44"));p.drawRect(r);
@@ -132,7 +138,8 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
     for(int lane=0;lane<=laneCount;++lane) {
         QRect r(0,32+lane*34-verticalScrollBar()->value(),labelWidth-4,28);
         if(r.bottom()<30)continue;
-        p.drawText(r.adjusted(6,0,-4,0),Qt::AlignVCenter,lane==laneCount?"V1  影片":tracks?(*tracks)[lane].name:QStringLiteral("S1"));
+        p.setPen(lane<laneCount && tracks?subtitleTrackColor((*tracks)[lane].id):QColor("#c9d3e0"));
+        p.drawText(r.adjusted(6,0,-4,0),Qt::AlignVCenter,lane==laneCount?"V1  影片":tracks?subtitleTrackLabel((*tracks)[lane]):QStringLiteral("S1"));
     }
     p.setClipping(false);p.fillRect(QRect(0,0,labelWidth,30),QColor("#232c39"));p.drawText(QRect(6,0,labelWidth-6,30),Qt::AlignVCenter,tr("字幕軌道"));
 }
@@ -147,7 +154,10 @@ void TimelineWidget::mousePressEvent(QMouseEvent *e) {
     }
     int hit=hitCue(pointer);
     if(hit>=0) {
-        emit subtitleClicked(hit);editRow=hit;original=(*items)[hit];previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
+        emit selectionRequested(hit,e->modifiers().testFlag(Qt::ControlModifier));
+        emit subtitleClicked(hit);
+        if(e->modifiers().testFlag(Qt::ControlModifier))return;
+        editRow=hit;original=(*items)[hit];previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
         mode=cueMode(hit,pointer,e->modifiers().testFlag(Qt::AltModifier));
         validEdit=true;return;
     }
@@ -174,7 +184,7 @@ void TimelineWidget::updateDrag() {
     if(qAbs(pointer.x()-pressPoint.x())>=QApplication::startDragDistance())horizontalDrag=true;
     qint64 delta=horizontalDrag?rawTimeAt(pointer.x())-pressTime:0;
     previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
-    const qint64 limit=!videoName.isEmpty()?duration:3599999999999LL;
+    const qint64 limit=!videoName.isEmpty()?qMin(SubtitleTimePolicy::limit-1,qMax(duration,original.endMs)):SubtitleTimePolicy::limit-1;
     if(mode==MoveCue) {
         const auto length=original.endMs-original.startMs;
         if(horizontalDrag) {
@@ -190,7 +200,7 @@ void TimelineWidget::updateDrag() {
         previewEnd=qBound(original.startMs+1,original.endMs+delta,qMax(original.startMs+1,limit));
         previewEnd=qBound(original.startMs+1,previewEnd+snapDelta(previewEnd,previewEnd,false),qMax(original.startMs+1,limit));
     }
-    validEdit=previewStart>=0 && previewEnd>previewStart && (previewEnd<=limit || (mode==MoveCue && !horizontalDrag));
+    validEdit=SubtitleTimePolicy::editAllowed(previewStart,previewEnd,original.startMs,original.endMs,!videoName.isEmpty()?duration:-1);
     emit cuePreviewRequested(editRow,previewStart,previewEnd,previewTrack);viewport()->update();
 }
 void TimelineWidget::mouseMoveEvent(QMouseEvent *e) {
@@ -241,3 +251,37 @@ TimelineWidget::Mode TimelineWidget::cueMode(int row,QPoint point,bool forceMove
     return MoveCue;
 }
 void TimelineWidget::focusOutEvent(QFocusEvent *event) { cancelDrag();QAbstractScrollArea::focusOutEvent(event); }
+
+void TimelineWidget::contextMenuEvent(QContextMenuEvent *event) {
+    cancelDrag();
+    const auto p=event->pos();
+    const int lane=(p.y()-32+verticalScrollBar()->value())/34;
+    if(p.x()<labelWidth || p.y()<30 || !tracks || lane<0 || lane>=tracks->size())return;
+    emit contextRequested(event->globalPos(),hitCue(p),qMax(qint64(0),rawTimeAt(p.x())),(*tracks)[lane].id);
+    event->accept();
+}
+void TimelineWidget::mouseDoubleClickEvent(QMouseEvent *event) {
+    if(event->button()!=Qt::LeftButton)return;
+    cancelDrag();
+    const int row=hitCue(event->pos());
+    if(row>=0){emit selectionRequested(row,false);emit editRequested(row);event->accept();}
+}
+void TimelineWidget::wheelEvent(QWheelEvent *event) {
+    const QPoint delta=event->angleDelta().isNull()?event->pixelDelta():event->angleDelta();
+    if(event->modifiers().testFlag(Qt::ShiftModifier)) {
+        horizontalScrollBar()->setValue(horizontalScrollBar()->value()-(delta.y()?delta.y():delta.x()));
+    } else if(event->position().x()<labelWidth || event->modifiers().testFlag(Qt::AltModifier)) {
+        verticalScrollBar()->setValue(verticalScrollBar()->value()-delta.y());
+    } else {
+        const int x=qMax(labelWidth,int(event->position().x()));
+        const qint64 anchor=qMax(qint64(0),rawTimeAt(x));
+        if(delta.y()==0){event->ignore();return;}
+        int value=int(std::round(qBound(1.0,double(scale)*std::pow(1.15,-delta.y()/120.0),1000.0)));
+        if(value==scale)value=qBound(1,value+(delta.y()>0?-1:1),1000);
+        setZoom(value);
+        internalScroll=true;
+        horizontalScrollBar()->setValue(int(qBound(qint64(0),anchor/scale-x+labelWidth,qint64(horizontalScrollBar()->maximum()))));
+        internalScroll=false;
+    }
+    event->accept();
+}

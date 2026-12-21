@@ -39,8 +39,9 @@ struct Week2Checks {
         MainWindow w; w.show();
         w.subtitles = cues; w.refreshTable();
         auto *table = w.findChild<QTableWidget*>("subtitleTable");
-        auto *label = w.findChild<QLabel*>("currentSubtitle");
-        w.syncPosition(2500); check(label->text() == "short" && w.activeRow == 1, "preview highlight");
+        w.syncPosition(2500);
+        auto *label=w.previewLabels.value(w.subtitles[1].id);
+        check(label->text() == "short" && w.activeRow == 1, "preview highlight");
         w.syncPosition(5500); check(label->isHidden() && w.activeRow == -1, "gap clears");
         auto *unchangedCell = table->item(0, 3);
         table->item(1, 3)->setText("edited");
@@ -92,6 +93,7 @@ struct Week2Checks {
         QString loadError;
         check(SrtFileHandler::load(QFileInfo(videoPath).dir().filePath("sample-baseline.srt"), w.subtitles, loadError), "load reported sample");
         w.refreshTable(); w.seek(1500);
+        label=w.previewLabels.value(w.subtitles[0].id);
         check(waitFor([&] { return label->isVisible() && label->text() == w.subtitles[0].text; }), "sample first subtitle visible");
         check(label->windowFlags().testFlag(Qt::WindowTransparentForInput) && label->testAttribute(Qt::WA_TranslucentBackground), "native overlay configuration");
         const QString capture = qEnvironmentVariable("WEEK2_CAPTURE");
@@ -121,7 +123,7 @@ struct Week2Checks {
         w.modified = true; dismissDialog(true);
         check(!w.confirmChanges(), "unsaved cancel preserves document");
         w.hide(); QApplication::processEvents(); check(label->isHidden(), "overlay hides with owner");
-        w.subtitles.clear(); w.refreshTable(); check(label->isHidden(), "delete rebuild");
+        w.subtitles.clear(); w.refreshTable(); check(w.previewLabels.isEmpty(), "delete rebuild releases overlays");
         qInfo() << "PASS Week2: index, overlaps, gaps, editing, decoded frames, play/pause/seek/stop, click isolation";
     }
 };

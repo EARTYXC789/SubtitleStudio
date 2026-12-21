@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 1.4.0 LANGUAGES CXX)
+project(SubtitleStudio VERSION 1.5.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -19,7 +19,7 @@ set(PROJECT_SOURCES
         timelinewidget.cpp timelinewidget.h
         mainwindow.h
         mainwindow.ui
-        editcommand.hpp projectfile.hpp subtitletimepolicy.hpp version.hpp subtitlelookup.hpp subtitleitem.hpp subtitleitem.cpp srtfilehandler.hpp srtfilehandler.cpp
+        trackcolor.hpp subtitletrack.hpp aspectratiowidget.h editcommand.hpp projectfile.hpp subtitletimepolicy.hpp version.hpp subtitlelookup.hpp subtitleitem.hpp subtitleitem.cpp srtfilehandler.hpp srtfilehandler.cpp
 )
 
 qt_add_executable(SubtitleStudio MANUAL_FINALIZATION ${PROJECT_SOURCES})

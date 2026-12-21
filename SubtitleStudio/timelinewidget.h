@@ -27,6 +27,10 @@ public:
     bool snappingEnabled() const { return snapping; }
     bool autoFollowEnabled() const { return follow; }
 signals:
+    void zoomChanged(int millisecondsPerPixel);
+    void selectionRequested(int row, bool toggle);
+    void editRequested(int row);
+    void contextRequested(const QPoint &global, int row, qint64 time, quint64 trackId);
     void autoFollowChanged(bool enabled);
     void previewRequested(qint64 position);
     void seekRequested(qint64 position);
@@ -35,6 +39,9 @@ signals:
     void cuePreviewRequested(int row, qint64 start, qint64 end, quint64 trackId);
     void editCancelled();
 protected:
+    void contextMenuEvent(QContextMenuEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;

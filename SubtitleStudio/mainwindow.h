@@ -7,6 +7,8 @@
 #include "subtitlelookup.hpp"
 #include <QUndoStack>
 #include <functional>
+#include <QHash>
+#include <QSet>
 #include "projectfile.hpp"
 class QMediaPlayer;
 class QTimer;
@@ -67,6 +69,22 @@ private:
     friend struct PlayerChecks; friend struct Week2Checks;
     friend struct Week3Checks;
     friend struct Week4Checks;
+    QHash<quint64, QLabel*> previewLabels;
+    QVector<quint64> visiblePreviewIds;
+    QSet<int> activeRows;
+    QWidget *fullscreenWindow = nullptr;
+    void toggleFullscreen();
+    void hidePreviews();
+    void setupEditingActions();
+    void editSubtitle();
+    void addSubtitleAt(qint64 time, quint64 track);
+    void copySubtitles(bool cut = false);
+    QVector<SubtitleItem> clipboardItems;
+    QVector<SubtitleItem> clipboardCues() const;
+    bool canPasteSubtitles(qint64 time, quint64 track) const;
+    void pasteSubtitles(qint64 time, quint64 track);
+    void splitSubtitle(int row);
+    void showTimelineMenu(const QPoint &global, int row, qint64 time, quint64 track);
     int previewRow = -1;
     qint64 dragStart = 0, dragEnd = 0;
     quint64 dragTrack = 1;

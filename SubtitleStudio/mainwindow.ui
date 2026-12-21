@@ -82,6 +82,7 @@ QStatusBar { background: #202733; color: #b6c6db; }</string>
         </property>
         <item>
           <widget class="QFrame" name="commandBar">
+                    <property name="visible"><bool>false</bool></property>
             <layout class="QHBoxLayout" name="commandLayout">
               <property name="leftMargin">
                 <number>14</number>
@@ -224,8 +225,9 @@ QStatusBar { background: #202733; color: #b6c6db; }</string>
                     </property>
                     <item>
                       <widget class="QLabel" name="previewHeading">
+                    <property name="visible"><bool>false</bool></property>
                         <property name="text">
-                          <string>影片預覽（Week 2 預留）</string>
+                          <string>影片預覽 · Fit</string>
                         </property>
                       </widget>
                     </item>
@@ -239,7 +241,7 @@ QStatusBar { background: #202733; color: #b6c6db; }</string>
                     <item>
                       <widget class="QLabel" name="mediaState">
                         <property name="text">
-                          <string>Week 2 預留</string>
+                          <string>尚未開啟影片</string>
                         </property>
                       </widget>
                     </item>
@@ -458,6 +460,7 @@ QStatusBar { background: #202733; color: #b6c6db; }</string>
                     </property>
                     <item>
                       <widget class="QLabel" name="tableHeading">
+                    <property name="visible"><bool>false</bool></property>
                         <property name="text">
                           <string>字幕清單</string>
                         </property>
@@ -479,6 +482,7 @@ QStatusBar { background: #202733; color: #b6c6db; }</string>
                     </item>
                     <item>
                       <widget class="QPushButton" name="addCueButton">
+                    <property name="visible"><bool>false</bool></property>
                         <property name="text">
                           <string>新增一筆</string>
                         </property>
@@ -492,6 +496,7 @@ QStatusBar { background: #202733; color: #b6c6db; }</string>
                     </item>
                     <item>
                       <widget class="QPushButton" name="removeCueButton">
+                    <property name="visible"><bool>false</bool></property>
                         <property name="text">
                           <string>刪除</string>
                         </property>
@@ -571,8 +576,9 @@ QStatusBar { background: #202733; color: #b6c6db; }</string>
               </property>
               <item>
                 <widget class="QLabel" name="timelineHeading">
+                    <property name="visible"><bool>false</bool></property>
                   <property name="text">
-                    <string>時間軸（Week 3 預留）</string>
+                    <string>時間軸</string>
                   </property>
                 </widget>
               </item>

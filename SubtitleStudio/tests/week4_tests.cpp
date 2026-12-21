@@ -46,7 +46,7 @@ static void run() {
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs); QTimer::singleShot(20, qApp, [] {auto *dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());check(dialog,"SRT file dialog");dialog->reject();}); w.importFile(); check(w.subtitles[0].text=="changed","import cancel");
     w.subtitles[0].text = QString::fromUtf8("長字幕 English 日本語 ").repeated(100);
     w.refreshTable(); w.syncPosition(500); QApplication::processEvents();
-    auto *preview = w.findChild<QLabel*>("currentSubtitle");
+    auto *preview = w.previewLabels.value(w.subtitles[0].id);
     auto *video = w.findChild<QVideoWidget*>();
     for (const QSize size : {QSize(760,640), QSize(1400,1000)}) {
         w.resize(size); QApplication::processEvents();

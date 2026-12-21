@@ -44,9 +44,9 @@ static void run(){
  auto seed=[&]{w.seek(0);w.subtitles={{1,1000,3000,"move",1},{2,5000,6000,"anchor",second}};w.refreshTable();w.modified=false;t->setZoom(10);t->setSnapping(false);t->horizontalScrollBar()->setValue(0);t->verticalScrollBar()->setValue(0);t->setPosition(0);};
  seed();w.seek(1500);
  QEvent deactivate(QEvent::ApplicationDeactivate);QApplication::sendEvent(qApp,&deactivate);
- check(w.findChild<QLabel*>("currentSubtitle")->isHidden(),"overlay hides while application inactive");
+ check(w.previewLabels.value(w.subtitles[0].id)->isHidden(),"overlay hides while application inactive");
  QEvent activate(QEvent::ApplicationActivate);QApplication::sendEvent(qApp,&activate);
- check(!w.findChild<QLabel*>("currentSubtitle")->isHidden(),"overlay restores with application");
+ check(!w.previewLabels.value(w.subtitles[0].id)->isHidden(),"overlay restores with application");
  w.move(w.pos()+QPoint(20,10));QApplication::processEvents();
  seed();auto r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(50,0));
  check(w.subtitles[0].startMs==1500&&w.subtitles[0].endMs==3500&&w.modified,"horizontal drag preserves length and commits");
@@ -147,7 +147,7 @@ static void run(){
  check(w.moveTrack(second,-1),"raise lower track");w.syncPosition(2000);
  check(w.findChild<QLabel*>("currentSubtitle")->text()=="anchor","window preview follows track reorder");
  check(w.moveTrack(second,1),"restore priority");
- seed();table->item(0,4)->setText(w.tracks[1].name);check(w.subtitles[0].trackId==second&&t->lanes[0]==1,"table track edit updates timeline");
+ seed();table->item(0,4)->setData(Qt::UserRole,QVariant::fromValue(second));check(w.subtitles[0].trackId==second&&t->lanes[0]==1,"table track edit updates timeline");
  w.subtitles=cues;w.refreshTable();
  QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"delete confirmation");box->button(QMessageBox::Cancel)->click();});
  w.findChild<QComboBox*>("trackSelector")->setCurrentIndex(1);w.findChild<QPushButton*>("deleteTrackButton")->click();check(w.tracks.size()==2,"delete cancellation preserves tracks");
