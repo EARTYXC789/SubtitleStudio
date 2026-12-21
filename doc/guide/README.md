@@ -1,4 +1,4 @@
-# Subtitle Studio v1.1.0-beta
+# Subtitle Studio v1.2.0-beta
 
 Qt / C++17 大學期末專題字幕編輯器，Week 4 整合 beta 版。人工驗收仍有待完成項目，詳見 TEST_REPORT.md。保留 Qt Designer、CMake 與 qmake 專案。
 
@@ -29,3 +29,7 @@ Qt Creator 可直接開啟 CMakeLists.txt 或 SubtitleStudio.pro 並選擇相符
 空檔可作空文件；非連續正整數編號會依列順序重新編號。輸出 UTF-8、LF、無 BOM。輸入接受 UTF-8 BOM、LF、CRLF；無效 UTF-8 或格式會拒絕並保留文件。時間採 [開始, 結束)，重疊時顯示最晚開始者，同起點以較後列優先，短字幕結束後恢復仍有效的長字幕。小時支援 2～6 位。
 
 [ARCHITECTURE.md](../technical/ARCHITECTURE.md) 說明架構；[TEST_REPORT.md](../verification/TEST_REPORT.md) 記錄驗收與限制。Week 1～3 README 為歷史紀錄，以本版報告為準。
+
+## v1.2.0-beta
+
+無影片、載入中或錯誤時停用新增字幕、播放、定位及 F1/F2；匯入、編輯、儲存字幕仍可使用。時間軸可拖曳紅色把手，定位每 50 ms 節流，放開精確定位。Auto Follow 預設啟用；手動水平捲動會取消勾選，重新勾選即可恢復。V1 顯示影片名稱與起訖，僅供參考。預覽預設 Fit，16:9 容器內保留來源比例；字幕依影片內容範圍定位。不提供影片輸出。

@@ -32,11 +32,12 @@ static void run(const QString &path) {
     check(!w.shiftTimes(std::numeric_limits<qint64>::min(), false, error), "underflow rejected");
     check(w.shiftTimes(-90000000, false, error), "negative shift");
     auto warning = [&] { QTimer::singleShot(20, &w, [] { auto *box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); check(box, "warning displayed"); box->accept(); }); };
-    warning(); w.markEnd(); check(w.subtitles.size() == 2, "F2 without F1");
+    w.markEnd(); check(w.subtitles.size() == 2, "F2 without video is ignored");
     w.player->setSource(QUrl::fromLocalFile(path));
     QElapsedTimer timer; timer.start();
     while ((!w.player->isSeekable() || w.player->duration() == 0) && timer.elapsed() < 8000) { QApplication::processEvents(); QThread::msleep(10); }
     check(w.player->isSeekable(), "fixture loaded");
+    warning(); w.markEnd(); check(w.subtitles.size() == 2, "F2 without F1");
     w.seek(1000); w.findChild<QAction*>("actionMarkStart")->trigger();
     check(w.pendingStart == 1000 && w.timingStatus->text().contains("00:00:01,000"), "F1 status");
     warning(); w.markEnd(); check(w.subtitles.size() == 2 && w.pendingStart == 1000, "equal end rejected and start retained");

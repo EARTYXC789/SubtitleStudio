@@ -1,4 +1,4 @@
-# Subtitle Studio — v1.1.0-beta
+# Subtitle Studio — v1.2.0-beta
 
 Qt/C++ 字幕編輯器：影片播放、SRT 編輯、同步預覽、時間軸、F1/F2 打軸、時間平移與安全儲存。
 

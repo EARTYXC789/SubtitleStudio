@@ -25,9 +25,11 @@ public:
     ~MainWindow() override;
 
 private:
-    friend struct Week2Checks;
+    friend struct PlayerChecks; friend struct Week2Checks;
     friend struct Week3Checks;
     friend struct Week4Checks;
+    bool videoReady() const;
+    void updatePlaybackUiState();
     void setupTimeline();
     void markStart();
     void markEnd();

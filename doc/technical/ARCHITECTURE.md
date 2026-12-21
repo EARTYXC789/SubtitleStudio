@@ -35,3 +35,9 @@ QObject 由 parent 管理：播放器、計時器、音訊輸出、動態控制�
 ## 文件安全
 
 修改成功才設定 modified；相同文字／時間及零平移不新增修改狀態。confirmChanges 共用於新增、匯入與 closeEvent；Save 失敗或 Cancel 均中止操作。load 失敗不換資料；save 驗證及 commit 失敗不改 currentPath 或 modified。另存補上 .srt 後若目標已存在，另行要求確認覆寫。
+
+## v1.2 播放器與互動時間軸
+
+videoReady 與 updatePlaybackUiState 統一控制影片相依操作；媒體狀態、錯誤與 seekable 變更驅動更新，操作入口另有守衛。EndOfMedia 仍允許重新播放及定位，切換來源和載入錯誤停用操作並清除打軸起點。
+
+TimelineWidget 共用毫秒／像素、水平偏移繪製字幕與 V1，拖曳發出立即預覽與每 50 ms 至多一次 seek，release 無條件提交最後位置。自動捲動標記 internalScroll，其他水平捲動關閉 Auto Follow；捲動量不改變絕對影片時間。Fit 幾何以 QVideoSink 的來源尺寸及 KeepAspectRatio 計算，字幕定位使用同一內容矩形。

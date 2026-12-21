@@ -10,6 +10,10 @@ public:
     explicit AspectRatioWidget(QWidget *parent = nullptr) : QWidget(parent) {
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
+    static QRect fitRect(const QRect &area, const QSize &source) {
+        const QSize fitted = source.isEmpty() ? area.size() : source.scaled(area.size(), Qt::KeepAspectRatio);
+        return QRect(QPoint(area.x()+(area.width()-fitted.width())/2, area.y()+(area.height()-fitted.height())/2), fitted);
+    }
     void setContent(QWidget *content) {
         content_ = content;
         content_->setParent(this);

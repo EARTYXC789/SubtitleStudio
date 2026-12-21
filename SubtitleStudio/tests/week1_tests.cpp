@@ -1,3 +1,6 @@
+#include <QMediaPlayer>
+#include <QElapsedTimer>
+#include <QThread>
 #include "mainwindow.h"
 #include "srtfilehandler.hpp"
 #include <QApplication>
@@ -38,6 +41,12 @@ int main(int argc, char **argv) {
     auto *add = window.findChild<QAction*>("actionAddCue");
     auto *remove = window.findChild<QAction*>("actionRemoveCue");
     check(table && add && remove, "window controls");
+    auto *fixturePlayer = window.findChild<QMediaPlayer*>("mediaPlayer");
+    fixturePlayer->setSource(QUrl::fromLocalFile(QCoreApplication::applicationDirPath()+"/../tests/week2_fixture.mp4"));
+    QElapsedTimer loading; loading.start();
+    while ((!fixturePlayer->isSeekable() || fixturePlayer->duration()==0) && loading.elapsed()<8000) { app.processEvents(); QThread::msleep(10); }
+    app.processEvents();
+    check(fixturePlayer->isSeekable(), "video prerequisite loaded");
     add->trigger(); add->trigger();
     check(table->rowCount() == 2, "add rows");
     table->item(0, 3)->setText(QString::fromUtf8("修改 English\n第二行"));

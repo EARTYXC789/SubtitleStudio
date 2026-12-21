@@ -23,6 +23,8 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QComboBox>
+#include <QCheckBox>
+#include <QVideoSink>
 
 // 透明頂層 QLabel 在部分 Windows 樣式不繪製樣式表邊框，明確畫出藍色細框。
 class SubtitlePreviewLabel : public QLabel
@@ -70,6 +72,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         "QTableWidget { color:#e1e8f0; selection-background-color:#315f9c; selection-color:#ffffff; }"
         "QToolBar { background:#202733; border-bottom:1px solid #394657; spacing:4px; }"
         "QToolButton { color:#e1e8f0; padding:5px; border-radius:4px; }"
+        "QToolButton:disabled, QMenu::item:disabled { color:#8390a3; }"
         "QToolButton:hover { background:#34465e; }"
         "QPushButton:disabled { color:#8390a3; background:#252d39; border-color:#394657; }"
         "QSplitter::handle { background:#394657; }"
@@ -124,6 +127,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         QTimer::singleShot(0, this, [this] { syncPosition(player->position()); });
     });
     refreshTable();
+    updatePlaybackUiState();
 }
 
 MainWindow::~MainWindow() { delete ui; }
@@ -251,6 +255,7 @@ void MainWindow::importFile()
 
 void MainWindow::addSubtitle()
 {
+    if (!videoReady()) return;
     SubtitleItem item;
     item.startMs = subtitles.isEmpty() ? 0 : subtitles.last().endMs;
     item.endMs = item.startMs + 2000;
@@ -322,6 +327,7 @@ void MainWindow::setupPlayer()
     ui->currentSubtitle->setStyleSheet("color:white; background:transparent; border:1px solid #468cff; padding:3px 8px;");
     ui->currentSubtitle->hide();
     player->setVideoOutput(video);
+    connect(video->videoSink(), &QVideoSink::videoSizeChanged, this, [this] { positionSubtitle(); });
     auto *volume = new QSlider(Qt::Horizontal, this);
     volume->setObjectName("volumeSlider");
     volume->setRange(0, 100); volume->setValue(70); volume->setMaximumWidth(100);
@@ -340,14 +346,14 @@ void MainWindow::setupPlayer()
     ui->playbackButtonsLayout->addStretch();
     ui->playbackButtonsLayout->addWidget(new QLabel(tr("音量"), this));
     ui->playbackButtonsLayout->addWidget(volume);
-    ui->previewHeading->setText(tr("影片預覽"));
+    ui->previewHeading->setText(tr("影片預覽 · Fit"));
     ui->mediaState->setText(tr("尚未開啟影片"));
     ui->playPauseButton->setEnabled(false); stop->setEnabled(false);
     ui->positionSlider->setEnabled(false);
     ui->positionSlider->setRange(0, 0);
     connect(ui->actionOpen, &QAction::triggered, this, &MainWindow::openVideo);
     connect(ui->openVideoButton, &QPushButton::clicked, this, &MainWindow::openVideo);
-    connect(stop, &QPushButton::clicked, this, [this] { player->stop(); syncPosition(player->position()); });
+    connect(stop, &QPushButton::clicked, this, [this] { if (!videoReady()) return; player->stop(); syncPosition(player->position()); });
     auto playing = [this] {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         return player->playbackState() == QMediaPlayer::PlayingState;
@@ -356,6 +362,7 @@ void MainWindow::setupPlayer()
 #endif
     };
     connect(ui->playPauseButton, &QPushButton::clicked, this, [this, playing] {
+        if (!videoReady()) return;
         if (playing()) player->pause(); else player->play();
         syncPosition(player->position());
     });
@@ -366,6 +373,7 @@ void MainWindow::setupPlayer()
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     connect(player, &QMediaPlayer::playbackStateChanged, this, stateChanged);
     connect(player, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error, const QString &message) {
+        updatePlaybackUiState();
         ui->mediaState->setText(tr("播放失敗：%1").arg(message));
     });
 #else
@@ -374,13 +382,13 @@ void MainWindow::setupPlayer()
         ui->mediaState->setText(tr("播放失敗：%1").arg(player->errorString()));
     });
 #endif
-    connect(player, &QMediaPlayer::mediaStatusChanged, this, [this, stop](QMediaPlayer::MediaStatus status) {
-        const bool ready = status == QMediaPlayer::LoadedMedia || status == QMediaPlayer::BufferedMedia
-            || status == QMediaPlayer::BufferingMedia || status == QMediaPlayer::EndOfMedia;
-        ui->playPauseButton->setEnabled(ready); stop->setEnabled(ready);
+    connect(player, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
         if (status == QMediaPlayer::LoadingMedia) ui->mediaState->setText(tr("載入中…"));
-        if (ready) ui->mediaState->setText(tr("影片已載入"));
-        if (status == QMediaPlayer::InvalidMedia) ui->mediaState->setText(tr("無法播放：%1").arg(player->errorString()));
+        else if (status == QMediaPlayer::InvalidMedia) ui->mediaState->setText(tr("無法播放：%1").arg(player->errorString()));
+        else if (status == QMediaPlayer::EndOfMedia) ui->mediaState->setText(tr("播放結束"));
+        else if (videoReady()) ui->mediaState->setText(tr("影片已載入"));
+        else ui->mediaState->setText(tr("尚未開啟影片"));
+        updatePlaybackUiState();
     });
     connect(player, &QMediaPlayer::positionChanged, this, &MainWindow::syncPosition);
     connect(player, &QMediaPlayer::durationChanged, this, [this](qint64 duration) {
@@ -388,7 +396,8 @@ void MainWindow::setupPlayer()
         ui->positionSlider->setRange(0, int(qMin(duration, qint64(INT_MAX))));
         syncPosition(player->position());
     });
-    connect(player, &QMediaPlayer::seekableChanged, ui->positionSlider, &QSlider::setEnabled);
+    connect(player, &QMediaPlayer::seekableChanged, this, [this] { updatePlaybackUiState(); });
+    connect(player, &QMediaPlayer::mediaStatusChanged, this, [this] { updatePlaybackUiState(); });
     connect(ui->positionSlider, &QSlider::sliderMoved, this, [this](int value) { seek(value); });
     connect(ui->positionSlider, &QSlider::valueChanged, this, [this](int value) {
         if (!ui->positionSlider->isSliderDown()) seek(value);
@@ -421,7 +430,7 @@ void MainWindow::openVideo()
 
 void MainWindow::seek(qint64 position)
 {
-    if (!player->isSeekable()) return;
+    if (!videoReady() || !player->isSeekable()) return;
     // 停止時只改時間未必解碼畫面，先轉暫停再定位，讓目標影格可供預覽。
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     if (player->playbackState() == QMediaPlayer::StoppedState) player->pause();
@@ -482,7 +491,7 @@ void MainWindow::positionSubtitle()
     if (ui->currentSubtitle->text().isEmpty() || !isVisible() || isMinimized() || !video->isVisible()) {
         ui->currentSubtitle->hide(); return;
     }
-    const QRect area(video->mapToGlobal(QPoint(0, 0)), video->size());
+    const QRect area = AspectRatioWidget::fitRect(QRect(video->mapToGlobal(QPoint()), video->size()), video->videoSink()->videoSize());
     const int maxWidth = qMax(1, area.width() * 9 / 10);
     // 以實際文字量測尺寸；長文字換行，藍框只圍住字幕，不橫跨整個影片。
     const QRect text = ui->currentSubtitle->fontMetrics().boundingRect(
@@ -515,6 +524,12 @@ void MainWindow::setupTimeline()
     ui->timelinePanelLayout->addWidget(zoom);
     connect(zoom, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
         [this, zoom] { timeline->setZoom(zoom->currentData().toInt()); });
+    auto *follow = new QCheckBox(tr("Auto Follow"), this);
+    follow->setObjectName("autoFollow"); follow->setChecked(true);
+    ui->timelinePanelLayout->addWidget(follow);
+    connect(follow, &QCheckBox::toggled, timeline, &TimelineWidget::setAutoFollow);
+    connect(timeline, &TimelineWidget::autoFollowChanged, follow, &QCheckBox::setChecked);
+    connect(timeline, &TimelineWidget::previewRequested, this, &MainWindow::syncPosition);
     connect(timeline, &TimelineWidget::seekRequested, this, &MainWindow::seek);
     connect(timeline, &TimelineWidget::subtitleClicked, this, [this](int row) {
         clickTimer->stop(); ui->subtitleTable->selectRow(row); ui->subtitleTable->setCurrentCell(row, 3);
@@ -541,6 +556,7 @@ void MainWindow::syncSelection()
 }
 void MainWindow::markStart()
 {
+    if (!videoReady()) return;
     if (player->duration() <= 0 || !player->isSeekable()) {
         timingStatus->setText(tr("請先載入可定位的影片。")); return;
     }
@@ -549,6 +565,7 @@ void MainWindow::markStart()
 }
 void MainWindow::markEnd()
 {
+    if (!videoReady()) return;
     if (pendingStart < 0) { QMessageBox::warning(this, tr("快速打軸"), tr("請先按 F1 記錄開始時間。")); return; }
     const qint64 end = player->position();
     if (end <= pendingStart) { QMessageBox::warning(this, tr("快速打軸"), tr("結束時間必須晚於開始時間。")); return; }
@@ -593,4 +610,20 @@ void MainWindow::shiftDialog()
         QMessageBox::warning(&dialog, tr("無法平移"), error);
     });
     dialog.exec();
+}
+
+bool MainWindow::videoReady() const {
+    const auto s = player->mediaStatus();
+    return player->error() == QMediaPlayer::NoError && (s == QMediaPlayer::LoadedMedia || s == QMediaPlayer::BufferedMedia || s == QMediaPlayer::BufferingMedia || s == QMediaPlayer::EndOfMedia);
+}
+void MainWindow::updatePlaybackUiState() {
+    bool ready = videoReady();
+    ui->actionAddCue->setEnabled(ready); ui->addCueButton->setEnabled(ready);
+    ui->playPauseButton->setEnabled(ready);
+    findChild<QPushButton*>("stopButton")->setEnabled(ready);
+    ui->positionSlider->setEnabled(ready && player->isSeekable());
+    for (const auto name : {"actionMarkStart", "actionMarkEnd"})
+        if (auto *a = findChild<QAction*>(name)) a->setEnabled(ready && player->isSeekable());
+    if (timeline) timeline->setMedia(ready && player->isSeekable(), ready ? QFileInfo(player->source().toLocalFile()).fileName() : QString());
+    if (!ready) pendingStart = -1;
 }

@@ -85,3 +85,13 @@
 
 使用者要求推送 GitHub 並標記 beta，採用標籤 `v1.0.0-beta`。第 3 項人工重測與未儲存選項完整人工驗收尚未獲明確回覆，不視為通過。人工修改的 tests/sample.srt 與根目錄 9487.srt 保留在本機，不納入此次提交；Week2 測試改用從原提交保留的 sample-baseline.srt，確保測資不被日常編輯影響。
 發佈前重新建置四個測試並執行 CTest：4/4 通過，0 失敗，共 3.49 秒。
+
+## v1.2.0-beta 驗證（2026-12-21）
+
+- Windows / Qt 6.11.2 / MinGW 13.1 / C++17；CMake build-v12 建置成功。
+- CTest 6/6 通過：原 week1～week4、gui_layout 與新增 player_tests；既有增刪編輯檢查保留，新增字幕前先載入測試影片。
+- qmake release：build-v12-qmake/release/SubtitleStudio.exe 建置成功。
+- player_tests：無影片 QAction、鍵盤事件及直接入口守衛，載入中、播放／暫停、切換影片、失敗與恢復；拖曳節流、release 精確位置、負值與結尾 clamp、跟隨及手動捲動取消跟隨。
+- Fit：16:9、9:16、4:3、21:9 的內容矩形包含、置中及比例檢查；既有真實影片解碼測試保留。各比例真實影片、原生視覺品質與聲音未完成新的人工驗收，不宣稱已通過。
+- 原有使用者產生檔及 tests/sample.srt、9487.srt 未納入發佈。
+- 不實作影片剪輯、移動或輸出；本版仍為 beta。前文時間軸不跟隨的限制由本版 Auto Follow 取代。
