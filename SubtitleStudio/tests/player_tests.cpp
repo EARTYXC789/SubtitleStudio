@@ -34,7 +34,7 @@ static void run() {
  add->trigger();w.addSubtitle();w.markStart();w.markEnd();w.seek(1000);
  check(w.subtitles.isEmpty()&&w.pendingStart<0,"no media guards including direct calls");
  for(auto name:{"actionOpen","actionImport","actionSave"})check(w.findChild<QAction*>(name)->isEnabled(),"independent operations retained");
- auto fixture=QUrl::fromLocalFile(QCoreApplication::applicationDirPath()+"/../tests/week2_fixture.mp4");
+ auto fixture=QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4"));
  w.player->setSource(fixture);
  check(!add->isEnabled(),"loading disabled");
  check(waitFor([&]{return add->isEnabled()&&w.player->isSeekable();}),"loaded enables");
@@ -43,7 +43,7 @@ static void run() {
  auto *tl=w.timeline;tl->setZoom(10);tl->setDuration(100000);tl->setPosition(0);
  int count=0;qint64 final=-1;
  QObject::connect(tl,&TimelineWidget::seekRequested,&w,[&](qint64 t){++count;final=t;});
- auto event=[&](QEvent::Type type,int x,Qt::MouseButton button,Qt::MouseButtons buttons){QMouseEvent e(type,QPointF(x,5),QPointF(x,5),button,buttons,Qt::NoModifier);QApplication::sendEvent(tl->viewport(),&e);};
+ auto event=[&](QEvent::Type type,int x,Qt::MouseButton button,Qt::MouseButtons buttons){QMouseEvent e(type,QPointF(x+TimelineWidget::labelWidth,5),QPointF(x+TimelineWidget::labelWidth,5),button,buttons,Qt::NoModifier);QApplication::sendEvent(tl->viewport(),&e);};
  event(QEvent::MouseButtonPress,0,Qt::LeftButton,Qt::LeftButton);
  for(int x=10;x<=200;x+=10)event(QEvent::MouseMove,x,Qt::NoButton,Qt::LeftButton);
  check(count<=2,"scrub seek throttled");
@@ -57,6 +57,9 @@ static void run() {
  check(tl->horizontalScrollBar()->value()==tl->horizontalScrollBar()->maximum(),"end clamps scroll");
  w.seek(-500);check(w.player->position()==0,"negative seek clamps");
  w.seek(999999);check(w.player->position()==w.player->duration(),"end seek clamps");
+ w.seek(7900);w.player->play();
+ check(waitFor([&]{return w.player->mediaStatus()==QMediaPlayer::EndOfMedia;}),"actual playback end");
+ check(add->isEnabled()&&w.findChild<QSlider*>("positionSlider")->isEnabled(),"end permits replay and seek");
  w.player->setSource(QUrl::fromLocalFile(QCoreApplication::applicationDirPath()+"/missing.mp4"));
  check(!add->isEnabled(),"switch immediately disables");
  check(waitFor([&]{return w.player->mediaStatus()==QMediaPlayer::InvalidMedia;}),"invalid media reported");

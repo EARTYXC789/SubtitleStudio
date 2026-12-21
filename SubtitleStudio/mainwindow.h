@@ -9,6 +9,7 @@ class QMediaPlayer;
 class QTimer;
 class TimelineWidget;
 class QLabel;
+class QComboBox;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -25,9 +26,22 @@ public:
     ~MainWindow() override;
 
 private:
+    friend struct TrackChecks;
+    QVector<SubtitleTrack> tracks{{1, QStringLiteral("S1")}};
+    quint64 nextTrackId = 2;
+    QComboBox *trackSelector = nullptr;
+    void refreshTracks();
+    void addTrack();
+    bool deleteTrack(quint64 id);
+    bool moveTrack(quint64 id, int delta);
+    bool commitCueEdit(int row, qint64 start, qint64 end, quint64 trackId);
     friend struct PlayerChecks; friend struct Week2Checks;
     friend struct Week3Checks;
     friend struct Week4Checks;
+    int previewRow = -1;
+    qint64 dragStart = 0, dragEnd = 0;
+    quint64 dragTrack = 1;
+    bool previewSuspended = false, mediaTransition = false;
     bool videoReady() const;
     void updatePlaybackUiState();
     void setupTimeline();

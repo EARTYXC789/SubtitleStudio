@@ -1,0 +1,136 @@
+#include "mainwindow.h"
+#include "timelinewidget.h"
+#include "srtfilehandler.hpp"
+#include <QApplication>
+#include <QAction>
+#include <QTableWidget>
+#include <QMediaPlayer>
+#include <QMouseEvent>
+#include <QKeyEvent>
+#include <QScrollBar>
+#include <QElapsedTimer>
+#include <QThread>
+#include <QTimer>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QLabel>
+#include <QComboBox>
+#include <QTemporaryDir>
+#include <QDebug>
+#include <cstdlib>
+static void check(bool v,const char *why){if(!v){qCritical()<<why;std::exit(1);}}
+static bool waitFor(const std::function<bool()> &f){QElapsedTimer t;t.start();while(!f()&&t.elapsed()<8000){QApplication::processEvents();QThread::msleep(10);}return f();}
+struct TrackChecks {
+static void mouse(TimelineWidget *t,QEvent::Type type,QPoint p){QMouseEvent e(type,QPointF(p),QPointF(p),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(t->viewport(),&e);}
+static void drag(TimelineWidget *t,QPoint from,QPoint to,bool cancel=false){mouse(t,QEvent::MouseButtonPress,from);mouse(t,QEvent::MouseMove,to);if(cancel){QKeyEvent e(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(t,&e);}mouse(t,QEvent::MouseButtonRelease,to);}
+static void run(){
+ QVector<SubtitleTrack> layers{{2,"upper"},{1,"lower"}};
+ QVector<SubtitleItem> cues{{1,0,5000,"lower",1},{2,1000,2000,"upper",2},{3,1500,1800,"upper later",2}};
+ SubtitleLookup index;index.rebuild(cues,layers);
+ check(index.find(500)==0&&index.find(1200)==1&&index.find(1600)==2,"track and same-track precedence");
+ check(index.find(1800)==1&&index.find(2000)==0&&index.find(5000)==-1,"nested and lower layer restored at exclusive end");
+ std::reverse(layers.begin(),layers.end());index.rebuild(cues,layers);check(index.find(1600)==0,"reordered layer priority");
+ MainWindow w;w.show();QApplication::processEvents();
+ w.addTrack();check(w.tracks.size()==2&&w.tracks[0].id!=w.tracks[1].id,"unique track identity");
+ quint64 second=w.tracks[1].id;
+ check(w.moveTrack(second,-1)&&w.tracks.first().id==second,"track reorder");
+ check(w.moveTrack(second,1),"restore track order");
+ auto *t=w.timeline;auto *table=w.findChild<QTableWidget*>("subtitleTable");
+ w.player->setSource(QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4")));
+ check(waitFor([&]{return w.videoReady()&&w.player->isSeekable();}),"video loaded");w.player->pause();
+ auto seed=[&]{w.seek(0);w.subtitles={{1,1000,3000,"move",1},{2,5000,6000,"anchor",second}};w.refreshTable();w.modified=false;t->setZoom(10);t->setSnapping(false);t->horizontalScrollBar()->setValue(0);t->verticalScrollBar()->setValue(0);t->setPosition(0);};
+ seed();w.seek(1500);
+ QEvent deactivate(QEvent::ApplicationDeactivate);QApplication::sendEvent(qApp,&deactivate);
+ check(w.findChild<QLabel*>("currentSubtitle")->isHidden(),"overlay hides while application inactive");
+ QEvent activate(QEvent::ApplicationActivate);QApplication::sendEvent(qApp,&activate);
+ check(!w.findChild<QLabel*>("currentSubtitle")->isHidden(),"overlay restores with application");
+ w.move(w.pos()+QPoint(20,10));QApplication::processEvents();
+ seed();auto r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(50,0));
+ check(w.subtitles[0].startMs==1500&&w.subtitles[0].endMs==3500&&w.modified,"horizontal drag preserves length and commits");
+ check(table->item(0,1)->text()==SubtitleItem::formatTime(1500),"drag updates table");
+ w.modified=false;r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(0,34));
+ check(w.subtitles[0].trackId==second&&w.modified,"vertical drag changes explicit track");
+ check(table->item(0,4)->text()==w.tracks[1].name,"track column synchronized");
+ seed();r=t->cueRect(0);drag(t,QPoint(r.left()+1,r.center().y()),QPoint(r.left()+31,r.center().y()));
+ check(w.subtitles[0].startMs==1300&&w.subtitles[0].endMs==3000,"left trim");
+ seed();r=t->cueRect(0);drag(t,QPoint(r.right()-1,r.center().y()),QPoint(r.right()+39,r.center().y()));
+ check(w.subtitles[0].startMs==1000&&w.subtitles[0].endMs==3400,"right trim");
+ seed();r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(100,34),true);
+ check(w.subtitles[0].startMs==1000&&w.subtitles[0].trackId==1&&!w.modified,"Escape cancels all tentative data");
+ drag(t,r.center(),r.center());check(!w.modified,"click does not dirty");
+ check(!w.commitCueEdit(0,-1,3000,1)&&!w.commitCueEdit(0,3000,3000,1)&&!w.commitCueEdit(0,1000,9000,1)&&!w.modified,"invalid edits atomic and clean");
+ seed();r=t->cueRect(0);drag(t,r.center(),r.center()-QPoint(500,0));check(w.subtitles[0].startMs==0&&w.subtitles[0].endMs==2000,"negative drag clamps");
+ seed();r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(900,0));check(w.subtitles[0].endMs==8000&&w.subtitles[0].startMs==6000,"drag clamps media end");
+ seed();t->setSnapping(true);r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(195,0));
+ check(w.subtitles[0].endMs==5000,"cue boundary snaps within pixel tolerance");
+ seed();r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(195,0));check(w.subtitles[0].endMs==4950,"snapping off preserves exact movement");
+ seed();t->setZoom(50);t->setPosition(0);t->setSnapping(true);r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(38,0));check(w.subtitles[0].endMs==5000,"snap pixel tolerance scales with zoom");
+ seed();t->setSnapping(true);t->editRow=0;t->position=4500;
+ check(t->snapDelta(4490,4490,false)==10,"playhead snap candidate");
+ check(t->snapDelta(30,30,false)==-30,"media start snap candidate");
+ check(t->snapDelta(7970,7970,false)==30,"media end snap candidate");
+ check(t->snapDelta(3970,3970,false)==30,"ruler snap candidate");
+ t->setSnapping(false);check(t->snapDelta(4490,4490,false)==0,"disabled snap bypasses every candidate");t->editRow=-1;
+ seed();t->setAutoFollow(true);r=t->cueRect(0);mouse(t,QEvent::MouseButtonPress,r.center());mouse(t,QEvent::MouseMove,QPoint(t->viewport()->width()-2,r.center().y()));t->setDuration(200000);t->edgeScroll();
+ check(t->horizontalScrollBar()->value()>0&&t->follow,"edge auto scroll preserves Auto Follow");t->cancelDrag();
+ seed();
+ // Programmatic vertical edge scrolling must preserve follow as well.
+ for(int i=3;i<15;++i)w.tracks.append({quint64(i),QString("S%1").arg(i)});
+ w.refreshTracks();w.refreshTable();t->setAutoFollow(true);r=t->cueRect(0);
+ mouse(t,QEvent::MouseButtonPress,r.center());mouse(t,QEvent::MouseMove,QPoint(r.center().x(),t->viewport()->height()-1));t->edgeScroll();
+ check(t->verticalScrollBar()->value()>0&&t->follow,"vertical edge scroll retains follow");t->cancelDrag();
+ w.tracks.resize(2);w.refreshTracks();
+ seed();t->setDuration(200000);t->setPosition(0);
+ auto labels=t->viewport()->grab(QRect(0,0,TimelineWidget::labelWidth,t->viewport()->height())).toImage();
+ t->horizontalScrollBar()->setValue(50);
+ check(t->viewport()->grab(QRect(0,0,TimelineWidget::labelWidth,t->viewport()->height())).toImage()==labels,"track labels remain fixed under horizontal scroll");
+ t->setZoom(20);t->horizontalScrollBar()->setValue(25);r=t->cueRect(0);
+ check(qAbs(t->rawTimeAt(r.left())-w.subtitles[0].startMs)<20,"zoom and scroll preserve cue time coordinates");
+ seed();w.subtitles[0].endMs=9000;w.refreshTable();check(w.subtitles[0].endMs==9000,"existing outside-media data preserved");
+ w.modified=false;w.addSubtitle();check(w.subtitles.last().endMs<=8000,"new cue constrained to media");
+ w.subtitles={{1,9000,10000,"outside",1}};w.refreshTable();w.modified=false;w.addSubtitle();check(w.subtitles.size()==1&&!w.modified,"no room add leaves document clean");
+ seed();w.subtitles[1].startMs=1500;w.subtitles[1].endMs=2500;w.refreshTable();
+ table->item(0,3)->setText("top edited");w.syncPosition(2000);
+ check(w.findChild<QLabel*>("currentSubtitle")->text()=="top edited","cell edit preserves track priority in rebuilt lookup");
+ check(w.moveTrack(second,-1),"raise lower track");w.syncPosition(2000);
+ check(w.findChild<QLabel*>("currentSubtitle")->text()=="anchor","window preview follows track reorder");
+ check(w.moveTrack(second,1),"restore priority");
+ seed();table->item(0,4)->setText(w.tracks[1].name);check(w.subtitles[0].trackId==second&&t->lanes[0]==1,"table track edit updates timeline");
+ w.subtitles=cues;w.refreshTable();
+ QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"delete confirmation");box->button(QMessageBox::Cancel)->click();});
+ w.findChild<QComboBox*>("trackSelector")->setCurrentIndex(1);w.findChild<QPushButton*>("deleteTrackButton")->click();check(w.tracks.size()==2,"delete cancellation preserves tracks");
+ QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"delete confirmation");box->button(QMessageBox::Yes)->click();});
+ w.findChild<QPushButton*>("deleteTrackButton")->click();check(w.tracks.size()==1&&w.subtitles.size()==3,"track deletion retains cues");for(const auto &cue:w.subtitles)check(cue.trackId==1,"deleted track cues reassigned");
+ check(!w.deleteTrack(1),"last track retained");
+ // SRT metadata warning can cancel without changing dirty state or writing.
+ w.addTrack();w.currentPath=QStringLiteral(TEST_DATA_DIR "/do-not-write.srt");w.modified=true;
+ QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"SRT metadata warning");box->button(QMessageBox::Cancel)->click();});
+ check(!w.saveFile()&&w.modified,"cancel SRT metadata warning preserves dirty");
+ QTemporaryDir exported;w.currentPath=exported.filePath("export.srt");
+ QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"SRT metadata confirmation");box->button(QMessageBox::Save)->click();});
+ check(w.saveFile()&&!w.modified,"confirmed SRT export saves safely");
+ QVector<SubtitleItem> exportRead;QString exportError;
+ check(SrtFileHandler::load(w.currentPath,exportRead,exportError)&&exportRead.size()==w.subtitles.size(),"UI export retains all rows");
+ w.modified=false;w.currentPath.clear();w.tracks.resize(1);w.refreshTracks();
+ QTemporaryDir dir;QString error;QVector<SubtitleItem> loaded;
+ check(SrtFileHandler::save(dir.filePath("tracks.srt"),cues,error)&&SrtFileHandler::load(dir.filePath("tracks.srt"),loaded,error)&&loaded.size()==cues.size(),"SRT retains every cue");
+ for(int i=0;i<cues.size();++i)check(cues[i].text==loaded[i].text&&cues[i].startMs==loaded[i].startMs&&loaded[i].trackId==1,"SRT initializes explicit S1 without content loss");
+ t->setDuration(3600000000000LL);t->setAutoFollow(true);t->setPosition(3599999999000LL);
+ check(t->position==3599999999000LL&&t->horizontalScrollBar()->value()>0,"long absolute time remains representable");
+ t->setDuration(w.player->duration());t->setZoom(10);t->horizontalScrollBar()->setValue(0);
+ if(!qEnvironmentVariable("TRACK_CAPTURE").isEmpty()) {
+    w.subtitles={{1,1000,4000,"Hello, world!",1}};w.refreshTable();w.seek(2200);QApplication::processEvents();
+    check(w.grab().save(qEnvironmentVariable("TRACK_CAPTURE")),"capture saved");
+ }
+ for(int n:{100,1000,10000}){
+    QVector<SubtitleItem> overlapping;for(int i=0;i<n;++i)overlapping.append({i+1,0,100000,QString::number(i),1});
+    QElapsedTimer clock;clock.start();index.rebuild(overlapping,w.tracks);auto build=clock.nsecsElapsed();
+    check(index.find(50000)==n-1,"extreme overlap deterministic");
+    w.subtitles=overlapping;clock.restart();w.refreshTable();auto refresh=clock.elapsed();
+    clock.restart();for(int i=0;i<1000;++i)w.syncPosition(i);auto sync=clock.elapsed();
+    qInfo()<<"TRACK_PERF"<<n<<"index_ns"<<build<<"table_ms"<<refresh<<"1000_sync_ms"<<sync;
+ }
+ w.modified=false;
+}
+};
+int main(int argc,char **argv){QApplication app(argc,argv);TrackChecks::run();}

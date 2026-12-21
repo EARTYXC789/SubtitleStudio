@@ -47,20 +47,20 @@ int main(int argc, char **argv) {
     const auto sizes = split->sizes();
     check(qAbs(double(sizes[0])/(sizes[0]+sizes[1])-0.6) < 0.05, "60:40 available");
     auto *fixturePlayer = window.findChild<QMediaPlayer*>("mediaPlayer");
-    fixturePlayer->setSource(QUrl::fromLocalFile(QCoreApplication::applicationDirPath()+"/../tests/week2_fixture.mp4"));
+    fixturePlayer->setSource(QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4")));
     QElapsedTimer loading; loading.start();
     while ((!fixturePlayer->isSeekable() || fixturePlayer->duration()==0) && loading.elapsed()<8000) { app.processEvents(); QThread::msleep(10); }
     app.processEvents();
     check(fixturePlayer->isSeekable(), "video prerequisite loaded");
     window.findChild<QAction*>("actionAddCue")->trigger();
-    check(table->columnCount()==4 && table->rowCount()==1, "existing add and columns");
+    check(table->columnCount()==5 && table->rowCount()==1, "existing add and columns");
     table->item(0,3)->setText(QString::fromUtf8("GUI remake 測試字幕"));
     check(table->item(0,3)->text().contains("GUI remake"), "editing retained");
     if (argc > 1 && QString::fromLocal8Bit(argv[1]) == "--screenshot") {
         table->horizontalScrollBar()->setValue(0);
         auto *player = window.findChild<QMediaPlayer*>("mediaPlayer");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-        player->setSource(QUrl::fromLocalFile(QCoreApplication::applicationDirPath() + "/../tests/week2_fixture.mp4"));
+        player->setSource(QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4")));
         player->play();
         for (int i=0; i<30; ++i) { app.processEvents(); QThread::msleep(30); }
         player->pause();

@@ -1,3 +1,63 @@
+# v1.3.0-beta 測試報告
+
+日期：2026-12-21。Windows、Qt 6.11.2、MinGW 13.1、C++17、Qt Multimedia FFmpeg 7.1.5。以下為目前版本結果；後附歷史報告不代表本版仍有相同限制。
+
+## 建置與測試結果
+
+- 全新 CMake / Ninja / Debug 建置：SubtitleStudio/build-v13-final，主程式與全部測試建置成功。
+- CTest：**7/7 通過，0 失敗，4.96 秒**。保留 week1、week2、week3、week4、gui_layout、player 六組，新增 track_tests。
+- 全新 qmake release 建置：SubtitleStudio/build-v13-qmake/release/SubtitleStudio.exe，成功；使用 generated-ui/uic 標頭，避免本機舊產生檔遮蔽。
+- 另一建置位置：儲存庫根目錄 build-v13-clean，測試素材由 TEST_DATA_DIR 指向來源目錄；不再依賴 applicationDirPath/../tests。
+- 原生 Windows track_tests 與 week4_tests 結束碼均為 0；這是自動化原生回歸，不代表人工視覺或滑鼠驗收。
+- 原始結果保留於各建置目錄 Testing/Temporary/LastTest.log；原生效能紀錄為 build-v13-final/track-native.log 與 week4-native.log（本機產物，未追蹤）。
+
+## 覆蓋範圍
+
+| 項目 | 證據 |
+| --- | --- |
+| 軌道 ID、順序與歸屬 | track_tests 增軌、重排、跨軌拖曳、表格軌道欄更新、刪軌確認／取消與保留字幕 |
+| 圖層優先及恢復 | 跨軌優先、同軌最晚開始／同起點較後列、上層與同軌短字幕結束後恢復 |
+| 水平移動、左右裁邊 | 實際 QMouseEvent press/move/release，檢查時長與兩端點、表格與 Dirty Flag |
+| Escape／無效／同值 | 取消不修改；非法時間、零長度、超過影片結尾拒絕且不 dirty；單擊不 dirty |
+| 時間範圍 | 負數與影片結尾 clamp，保留原有超界字幕，影片結尾無空間時新增不修改；超長絕對時間與捲軸表示 |
+| Snapping | 8 px 候選比較，字幕端點、播放線、次刻度、影片邊界共用計算；測試開關與不同縮放倍率的端點吸附 |
+| 自動捲動 | 水平／垂直邊緣捲動不關閉 Follow；手動水平捲動關閉；固定名稱區的影像比較；縮放／偏移座標檢查 |
+| 播放器 | 無影片按鈕、QAction、F1/F2 鍵盤事件與直接入口；載入、切換、錯誤恢復、播放／暫停、實際播放到 EndOfMedia 後仍可定位 |
+| 播放線 | 50 ms 節流、放開精確定位、Auto Follow、接近結尾 clamp；保留 v1.2 檢查 |
+| SRT 與安全儲存 | 多軌資料完整往返、S1 初始化；UI metadata 提示取消／確認；保留格式、UTF-8、BOM、QSaveFile 與未儲存流程檢查 |
+| Fit 與疊加視窗 | 16:9、9:16、4:3、21:9 幾何；原有解碼、編輯焦點、縮放／最小化、App deactivate/activate 檢查 |
+| 大量資料 | week4 規律重疊資料；track_tests 100／1000／10000 段全部同時重疊，確認決定性優先順序 |
+
+既有測試的必要調整僅為絕對素材位置、固定名稱欄造成的滑鼠座標偏移、完整 press/release 點擊，以及新增第五欄；未移除原有功能檢查。week3 點擊改至沒有重疊的 1700 ms，以驗證原來的「選取第一筆並定位」目的；跨軌與同軌優先另有明確回歸。
+
+## 效能觀測
+
+原生 Debug、執行期間同時有另一建置工作，非嚴格 benchmark，並非 FPS。全部同時重疊案例：
+
+| 字幕數 | 索引建立 ms | 表格刷新 ms | 1000 次同步 ms |
+| --- | ---: | ---: | ---: |
+| 100 | 0.178 | 6 | 36 |
+| 1000 | 1.840 | 44 | 67 |
+| 10000 | 24.189 | 469 | 50 |
+
+week4 規律重疊案例，100／1000／10000 段的索引建立為 0.129／1.122／11.448 ms；20,000 次查找為 3.525／4.907／5.253 ms；表格刷新 9／44／435 ms；1000 次同步 45／50／61 ms。時間軸不再使用重疊貪心分層；極端重疊不會為每一段增加一列。這些迴圈不等於完整繪圖負載，未宣稱大型資料仍維持固定 FPS。
+
+## 清理與限制
+
+清理前 487 個追蹤檔，104,079,589 bytes；移出追蹤 442 個可重建檔，51,598,575 bytes。確認 442/442 本機檔仍存在。原有保留內容為 45 檔，52,481,014 bytes；另新增清理紀錄與本版軌道／測試原始碼。詳細分類見 ../REPOSITORY_CLEANUP.md。示範影片、圖片、PDF 與必要測試素材均保留。使用者原有 tests/sample.srt 與 9487.srt 不納入提交。
+
+SRT 無法保存軌道資料；本版提供提示，尚無專案格式。影片剪輯、移動、輸出及 FFmpeg 輸出整合預留 v2.0.0-beta。正式目標為 Qt 6.5+，僅實測 Qt 6.11.2；不宣稱 Qt 5 或其他作業系統相容。
+
+待人工驗收：原生 Windows 各種拖曳手感與跨軌／捲動組合、DPI／多螢幕／失焦與影片切換的視覺品質、真實各比例影片的完整內容與字幕位置、實際喇叭聲音、原生檔案對話框。未做磁碟滿／斷電／記憶體分析器及所有影音格式驗證。Qt 提示缺 Vulkan headers、offscreen 缺字型與不支援 raise，未造成測試失敗；字型與 emoji 顯示依環境而定。
+
+## 重現
+
+沿用 README 的 Qt PATH，執行 CMake configure/build 與 CTest；可設定 QT_FORCE_STDERR_LOGGING=1 取得完整失敗診斷。qmake 使用全新目錄執行 qmake ../SubtitleStudio.pro，再執行 mingw32-make -j4 release。
+
+---
+
+# 歷史測試紀錄（v1.2.0-beta 及以前）
+
 # Week 4 最終測試報告
 
 日期：2026-12-21。Windows，Qt 6.11.2 / MinGW 13.1 / C++17，Qt Multimedia FFmpeg 7.1.5。

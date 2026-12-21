@@ -3,41 +3,65 @@
 #include <QSet>
 #include <QElapsedTimer>
 #include "subtitleitem.hpp"
+#include "subtitletrack.hpp"
+class QTimer;
 
-// MainWindow owns the data; this widget only reads it during painting/hit testing.
 class TimelineWidget : public QAbstractScrollArea {
     Q_OBJECT
     friend struct Week3Checks;
+    friend struct TrackChecks;
 public:
     explicit TimelineWidget(const QVector<SubtitleItem> *items, QWidget *parent = nullptr);
-    void setAutoFollow(bool enabled) { follow = enabled; emit autoFollowChanged(enabled); }
-    void setMedia(bool enabled, const QString &name) { seeking = enabled; videoName = name; if (!enabled) dragging = false; viewport()->update(); }
+    static constexpr int labelWidth = 96;
+    void setTracks(const QVector<SubtitleTrack> *value) { tracks = value; dataChanged(); }
+    void setSnapping(bool value) { snapping = value; }
+    void setAutoFollow(bool enabled) { if (follow == enabled) return; follow = enabled; emit autoFollowChanged(enabled); }
+    void setMedia(bool enabled, const QString &name);
     void dataChanged();
     void setDuration(qint64 value);
     void setPosition(qint64 value);
     void setSelection(const QSet<int> &rows);
     void setZoom(int millisecondsPerPixel);
+    bool isInteracting() const { return mode != Idle; }
 signals:
     void autoFollowChanged(bool enabled);
     void previewRequested(qint64 position);
     void seekRequested(qint64 position);
     void subtitleClicked(int row);
+    void cueEditRequested(int row, qint64 start, qint64 end, quint64 trackId);
+    void cuePreviewRequested(int row, qint64 start, qint64 end, quint64 trackId);
+    void editCancelled();
 protected:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
     void resizeEvent(QResizeEvent *) override;
 private:
-    bool follow = true, internalScroll = false, seeking = false, dragging = false;
+    enum Mode { Idle, Playhead, MoveCue, TrimStart, TrimEnd } mode = Idle;
+    bool follow = true, internalScroll = false, seeking = false, snapping = true, moved = false, validEdit = false;
     QString videoName;
     QElapsedTimer throttle;
+    QTimer *edgeTimer;
+    QPoint pressPoint, pointer;
+    qint64 pressTime = 0, previewStart = 0, previewEnd = 0;
+    quint64 previewTrack = 1;
+    int editRow = -1;
+    SubtitleItem original;
     qint64 targetAt(int x) const;
+    qint64 rawTimeAt(int x) const;
+    qint64 tickInterval() const;
+    qint64 snapDelta(qint64 start, qint64 end, bool both) const;
+    void updateDrag();
+    void edgeScroll();
+    void cancelDrag();
     void updateRanges();
     QRect cueRect(int row) const;
+    QRect timeRect(qint64 start, qint64 end, int lane) const;
     const QVector<SubtitleItem> *items;
-    QVector<int> lanes;
-    QVector<int> visibleRows;
+    const QVector<SubtitleTrack> *tracks = nullptr;
+    QVector<int> lanes, visibleRows;
     bool visibleRowsDirty = true;
     QSet<int> selected;
     qint64 duration = 0, position = 0, scale = 50;

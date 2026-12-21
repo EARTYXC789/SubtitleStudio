@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 1.2.0 LANGUAGES CXX)
+project(SubtitleStudio VERSION 1.3.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -9,8 +9,9 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets)
+set(QT_VERSION_MAJOR 6)
+set(QT_VERSION ${Qt6_VERSION})
 
 set(PROJECT_SOURCES
         main.cpp
@@ -21,28 +22,7 @@ set(PROJECT_SOURCES
         subtitlelookup.hpp subtitleitem.hpp subtitleitem.cpp srtfilehandler.hpp srtfilehandler.cpp
 )
 
-if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
-    qt_add_executable(SubtitleStudio
-        MANUAL_FINALIZATION
-        ${PROJECT_SOURCES}
-    )
-# Define target properties for Android with Qt 6 as:
-#    set_property(TARGET SubtitleStudio APPEND PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
-#                 ${CMAKE_CURRENT_SOURCE_DIR}/android)
-# For more information, see https://doc.qt.io/qt-6/qt-add-executable.html#target-creation
-else()
-    if(ANDROID)
-        add_library(SubtitleStudio SHARED
-            ${PROJECT_SOURCES}
-        )
-# Define properties for Android with Qt 5 after find_package() calls as:
-#    set(ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android")
-    else()
-        add_executable(SubtitleStudio
-            ${PROJECT_SOURCES}
-        )
-    endif()
-endif()
+qt_add_executable(SubtitleStudio MANUAL_FINALIZATION ${PROJECT_SOURCES})
 
 target_include_directories(SubtitleStudio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(SubtitleStudio PRIVATE
@@ -51,14 +31,7 @@ target_link_libraries(SubtitleStudio PRIVATE
 
 )
 
-# Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
-# If you are developing for iOS or macOS you should consider setting an
-# explicit, fixed bundle identifier manually though.
-if(${QT_VERSION} VERSION_LESS 6.1.0)
-  set(BUNDLE_ID_OPTION MACOSX_BUNDLE_GUI_IDENTIFIER com.example.SubtitleStudio)
-endif()
 set_target_properties(SubtitleStudio PROPERTIES
-    ${BUNDLE_ID_OPTION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE TRUE
@@ -125,4 +98,19 @@ if(BUILD_TESTING AND QT_VERSION_MAJOR EQUAL 6)
     target_link_libraries(player_tests PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets)
     add_test(NAME player_tests COMMAND player_tests -platform offscreen)
     set_tests_properties(player_tests PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+    foreach(test_target week1_tests week2_tests week3_tests week4_tests gui_layout_tests player_tests)
+        target_compile_definitions(${test_target} PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    endforeach()
+endif()
+
+if(BUILD_TESTING)
+    add_executable(track_tests tests/track_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui timelinewidget.cpp timelinewidget.h subtitleitem.cpp srtfilehandler.cpp)
+    target_include_directories(track_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(track_tests PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_link_libraries(track_tests PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets)
+    add_test(NAME track_tests COMMAND track_tests -platform offscreen)
+    set_tests_properties(track_tests PROPERTIES TIMEOUT 60)
 endif()

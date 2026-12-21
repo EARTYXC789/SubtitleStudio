@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
     auto *remove = window.findChild<QAction*>("actionRemoveCue");
     check(table && add && remove, "window controls");
     auto *fixturePlayer = window.findChild<QMediaPlayer*>("mediaPlayer");
-    fixturePlayer->setSource(QUrl::fromLocalFile(QCoreApplication::applicationDirPath()+"/../tests/week2_fixture.mp4"));
+    fixturePlayer->setSource(QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4")));
     QElapsedTimer loading; loading.start();
     while ((!fixturePlayer->isSeekable() || fixturePlayer->duration()==0) && loading.elapsed()<8000) { app.processEvents(); QThread::msleep(10); }
     app.processEvents();

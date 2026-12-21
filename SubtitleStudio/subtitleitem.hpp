@@ -7,6 +7,7 @@ struct SubtitleItem {
     qint64 startMs = 0;
     qint64 endMs = 2000;
     QString text;
+    quint64 trackId = 1; // SRT imports start on S1; future project formats retain this ID.
     static QString formatTime(qint64 ms);
     static bool parseTime(const QString &text, qint64 &ms);
 };
