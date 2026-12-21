@@ -4,6 +4,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QMessageBox>
 #include <QAbstractButton>
 #include <QLabel>
@@ -42,7 +43,7 @@ static void run() {
     w.subtitles=sentinel; w.refreshTable(); table->item(0,3)->setText("changed"); check(w.modified,"edit dirty");
     answer(QMessageBox::Cancel); w.newFile(); check(w.modified&&w.subtitles.size()==1,"new cancel");
     answer(QMessageBox::Cancel); check(!w.close(),"close cancel");
-    answer(QMessageBox::Cancel); w.importFile(); check(w.subtitles[0].text=="changed","import cancel");
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs); QTimer::singleShot(20, qApp, [] {auto *dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());check(dialog,"SRT file dialog");dialog->reject();}); w.importFile(); check(w.subtitles[0].text=="changed","import cancel");
     w.subtitles[0].text = QString::fromUtf8("長字幕 English 日本語 ").repeated(100);
     w.refreshTable(); w.syncPosition(500); QApplication::processEvents();
     auto *preview = w.findChild<QLabel*>("currentSubtitle");
@@ -52,8 +53,8 @@ static void run() {
         check(QRect(video->mapToGlobal(QPoint()),video->size()).contains(preview->geometry()),"long subtitle resize bounds");
     }
     table->item(0,3)->setText("changed");
-    w.currentPath=dir.filePath("saved.srt"); answer(QMessageBox::Save); check(w.confirmChanges()&&!w.modified,"confirm save success");
-    check(SrtFileHandler::load(w.currentPath,loaded,error)&&loaded[0].text=="changed","saved data");
+    w.currentPath=dir.filePath("saved.ssp"); answer(QMessageBox::Save); check(w.confirmChanges()&&!w.modified,"confirm save success");
+    StudioProject saved;check(ProjectFile::load(w.currentPath,saved,error)&&saved.cues[0].text=="changed","saved project data");loaded=saved.cues;
     table->item(0,3)->setBackground(QColor("#cfe2ff"));
     check(!w.modified, "presentation-only cell change stays clean");
     w.editCell(0,3);
@@ -61,7 +62,7 @@ static void run() {
     w.newFile();
     check(w.subtitles.isEmpty() && !w.modified, "saved document new without prompt");
     w.subtitles=loaded; w.refreshTable();
-    w.modified=true; w.currentPath=dir.filePath("missing/save.srt"); answer(QMessageBox::Ok); check(!w.saveFile()&&w.modified&&w.subtitles[0].text=="changed","save failure preserves dirty");
+    w.modified=true; w.currentPath=dir.filePath("missing/save.ssp"); answer(QMessageBox::Ok); check(!w.saveFile()&&w.modified&&w.subtitles[0].text=="changed","save failure preserves dirty");
     answer(QMessageBox::Discard); w.newFile(); check(!w.modified&&w.subtitles.isEmpty(),"discard new");
     for(int n : {100,1000,10000}) {
         QVector<SubtitleItem> cues; for(int i=0;i<n;++i)cues.append({i+1,i*100LL,i*100LL+250,"cue"});

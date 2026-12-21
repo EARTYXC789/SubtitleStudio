@@ -14,7 +14,7 @@
 #include <tuple>
 
 TimelineWidget::TimelineWidget(const QVector<SubtitleItem> *data, QWidget *parent)
-    : QAbstractScrollArea(parent), items(data), edgeTimer(new QTimer(this)) {
+    : QAbstractScrollArea(parent), edgeTimer(new QTimer(this)), items(data) {
     setObjectName("timelineWidget"); setMinimumHeight(110); setMaximumHeight(220);
     setFocusPolicy(Qt::StrongFocus); viewport()->setMouseTracking(true);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
@@ -149,7 +149,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *e) {
     if(hit>=0) {
         emit subtitleClicked(hit);editRow=hit;original=(*items)[hit];previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
         mode=cueMode(hit,pointer,e->modifiers().testFlag(Qt::AltModifier));
-        validEdit=true;edgeTimer->start();return;
+        validEdit=true;return;
     }
     if(seeking)emit seekRequested(targetAt(pointer.x()));
 }
@@ -170,7 +170,7 @@ void TimelineWidget::updateDrag() {
         if(!throttle.isValid() || throttle.elapsed()>=50){throttle.start();emit seekRequested(target);}return;
     }
     if(!moved && (pointer-pressPoint).manhattanLength()<QApplication::startDragDistance())return;
-    moved=true;
+    moved=true;edgeTimer->start();
     if(qAbs(pointer.x()-pressPoint.x())>=QApplication::startDragDistance())horizontalDrag=true;
     qint64 delta=horizontalDrag?rawTimeAt(pointer.x())-pressTime:0;
     previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
@@ -183,10 +183,10 @@ void TimelineWidget::updateDrag() {
             previewStart=qBound(qint64(0),previewStart+snapDelta(previewStart,previewStart+length,true),limit-length);previewEnd=previewStart+length;
         }
         if(tracks) { int lane=qBound(0,(pointer.y()-32+verticalScrollBar()->value())/34,int(tracks->size())-1);previewTrack=(*tracks)[lane].id; }
-    } else if(mode==TrimStart) {
+    } else if(mode==TrimStart && horizontalDrag) {
         previewStart=qBound(qint64(0),original.startMs+delta,qMax(qint64(0),qMin(limit,original.endMs-1)));
         previewStart=qBound(qint64(0),previewStart+snapDelta(previewStart,previewStart,false),qMax(qint64(0),qMin(limit,original.endMs-1)));
-    } else {
+    } else if(mode==TrimEnd && horizontalDrag) {
         previewEnd=qBound(original.startMs+1,original.endMs+delta,qMax(original.startMs+1,limit));
         previewEnd=qBound(original.startMs+1,previewEnd+snapDelta(previewEnd,previewEnd,false),qMax(original.startMs+1,limit));
     }
@@ -215,10 +215,10 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *e) {
 void TimelineWidget::cancelDrag() { if(mode==Idle)return;mode=Idle;editRow=-1;moved=false;edgeTimer->stop();emit editCancelled();viewport()->update(); }
 void TimelineWidget::keyPressEvent(QKeyEvent *e) { if(e->key()==Qt::Key_Escape && mode!=Idle){cancelDrag();e->accept();}else QAbstractScrollArea::keyPressEvent(e); }
 void TimelineWidget::edgeScroll() {
-    if(mode==Idle)return;
+    if(mode==Idle || (mode!=Playhead && !moved))return;
     internalScroll=true;
     const int dx=pointer.x()<labelWidth+20?-16:pointer.x()>viewport()->width()-20?16:0;
-    if(mode!=MoveCue || horizontalDrag)horizontalScrollBar()->setValue(horizontalScrollBar()->value()+dx);
+    if(mode==Playhead || horizontalDrag)horizontalScrollBar()->setValue(horizontalScrollBar()->value()+dx);
     if(mode!=Playhead){const int dy=pointer.y()<40?-10:pointer.y()>viewport()->height()-20?10:0;verticalScrollBar()->setValue(verticalScrollBar()->value()+dy);}
     internalScroll=false;updateDrag();
 }

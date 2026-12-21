@@ -23,6 +23,9 @@ public:
     void setSelection(const QSet<int> &rows);
     void setZoom(int millisecondsPerPixel);
     bool isInteracting() const { return mode != Idle; }
+    int zoomValue() const { return int(scale); }
+    bool snappingEnabled() const { return snapping; }
+    bool autoFollowEnabled() const { return follow; }
 signals:
     void autoFollowChanged(bool enabled);
     void previewRequested(qint64 position);

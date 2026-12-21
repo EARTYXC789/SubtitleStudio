@@ -1,63 +1,51 @@
-# 架構與資料流
+# 架構與資料流 — v1.4.0-beta
 
-MainWindow 擁有唯一可編輯的 QVector<SubtitleItem>、QVector<SubtitleTrack>、目前路徑及 modified。UI 表格只是資料的顯示與輸入介面；不開啟表格排序，避免資料列索引失配。
+MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<SubtitleTrack>`、穩定 ID 配置器、專案路徑與影片來源。表格、時間軸、預覽和查找索引皆由此模型更新；表格不開啟排序。`StudioProject` 是儲存／載入邊界的值物件，不是第二份持續同步的編輯模型。
 
-| 類別 | 職責與生命週期 |
+| 元件 | 責任 |
 | --- | --- |
-| SubtitleItem | 編號、qint64 毫秒起訖、QString 文字；時間解析及輸出 |
-| SrtFileHandler | 先完整解析暫存陣列，成功才取代輸出；驗證後以 QSaveFile commit 原子儲存 |
-| SubtitleLookup | 起訖事件掃描建立不重疊區段；快取目前區段，跳轉用二分搜尋；重建 O(n log n)、查找 O(log n)、空間 O(n) |
-| MainWindow | 文件操作、Dirty Flag、播放器、表格與時間軸協調 |
-| TimelineWidget | 只讀 MainWindow 字幕，繪製、命中測試與暫時拖曳狀態；放開發出編輯請求，不直接修改文件 |
-| SubtitlePreviewLabel | 主視窗擁有的透明工具窗，明確繪製藍框，避開原生影音表面的遮擋 |
+| SubtitleItem | 顯示編號、獨立穩定 id、trackId、qint64 毫秒起訖及完整文字 |
+| SubtitleTrack | 穩定 id、名稱；向量順序就是視覺／優先順序 |
+| ProjectFile / StudioProject | 與 GUI 分離的 schema 1 JSON 驗證及 QSaveFile 原子讀寫 |
+| SrtFileHandler | UTF-8/BOM/LF/CRLF 解析及原子輸出，完整驗證才替換結果 |
+| SubtitleTimePolicy | SRT 時間範圍及現有超界字幕編輯政策 |
+| QUndoStack / EditCommand | 最多 200 筆受影響資料命令，Clean State 與標題星號 |
+| SubtitleLookup | 起訖事件掃描建立不重疊區段，查找 O(log n)、重建 O(n log n) |
+| TimelineWidget | 只讀模型；可見範圍繪圖、暫時拖曳提案、放開後發出單次編輯請求 |
+| SubtitlePreviewLabel | 主視窗擁有的透明工具窗，依影片內容 Fit 範圍定位、明確畫藍框 |
 
-QObject 由 parent 管理：播放器、計時器、音訊輸出、動態控制項與時間軸皆屬視窗；video 屬預覽容器。Ui 包裝於解構時刪除，子 widget 由 Qt 刪除。對話框區域物件依建構反序解構。延遲 callback 帶 this context，視窗銷毀後不再呼叫。
+## 持久化與文件切換
 
-## Signals / Slots
+`projectData()` 只在儲存／測試時收集資料；播放位置變更不序列化 JSON。ProjectFile 完整解碼至暫存物件，驗證格式版本、欄位型別、ID 唯一性、參照、配置器及時間，成功後 MainWindow 才替換文件。載入失敗不改模型、路徑、影片、歷史或 Dirty Flag。
 
-| 來源 | 接收端／結果 |
-| --- | --- |
-| QAction／按鈕 | newFile、importFile、saveFile、增刪、打軸、平移 |
-| subtitleTable.cellChanged | editCell 驗證；更新單格／單列，重建查找與時間軸 |
-| player.positionChanged | syncPosition → 滑桿、時間、字幕預覽、表格高亮、timeline.setPosition |
-| player.durationChanged | 更新滑桿範圍與時間軸 |
-| 滑桿 sliderMoved／valueChanged | seek → player.setPosition |
-| table.cellClicked | 單次計時器延後定位；雙擊停止計時器，保留編輯 |
-| table.itemSelectionChanged | syncSelection → timeline.setSelection |
-| timeline.subtitleClicked | 選取表格列 |
-| timeline.seekRequested | seek |
-| delegate.closeEditor | 延遲恢復播放高亮 |
+影片路徑保存為相對於專案位置的路徑；另存重算，必要時保留絕對路徑。沒有複製影片。缺失影片仍保留文件，顯示重新連結提示；待影片成功載入、可定位且已知長度後才恢復合法位置。來源切換先取消互動、停止點擊計時器、清除暫時預覽並重建查找，避免媒體同步 callback 使用上一份文件的索引。原始建立版本與目前應用程式版本分開保存。
 
-程式填表、回填時間、播放更新滑桿及背景高亮使用 QSignalBlocker，避免形成修改／定位循環。播放高亮與使用者選取分離；編輯器開啟時暫緩高亮與捲動以保護游標。單格編輯及播放不重建整表；新增、刪除、匯入及整批平移才刷新表格。
+儲存先驗證再以 QSaveFile 寫入及 commit；成功才改目前專案路徑、名稱和 history Clean State。SRT 匯出排序為 `(startMs, trackOrder, stableId)`，保存全部 cue，不變更專案 Clean State。匯入使用新字幕 ID，指向目前編輯軌道；合併／替換為可復原命令。
 
-時間軸只在資料、捲動、縮放或尺寸變化後重新找出可見區塊；播放時只要求重繪新舊播放線細條，可見區塊的繪圖也依 dirty region 過濾。同像素位置與相同選取不重繪。v1.3 以明確軌道 ID 對應固定列，不再用重疊貪心分層；配置為 O(n + tracks)，避免大量同時重疊造成二次成本。不增加額外執行緒。
+## 命令與更新
 
-## 文件安全
+`executeEdit()` 建立持有 redo／undo callback 的 EditCommand；callback 捕獲值與穩定 ID，不捕獲 QTableWidgetItem 指標。單筆修改只保留該字幕的前後值，批次平移只保存受影響字幕，刪除字幕保留原始位置以恢復順序。軌道刪除保存該軌道與受影響字幕 ID，以一筆命令完成刪除及歸屬變更；重新命名與排列只保存所需 metadata。
 
-修改成功才設定 modified；相同文字／時間及零平移不新增修改狀態。confirmChanges 共用於新增、匯入與 closeEvent；Save 失敗或 Cancel 均中止操作。load 失敗不換資料；save 驗證及 commit 失敗不改 currentPath 或 modified。另存補上 .srt 後若目標已存在，另行要求確認覆寫。
+不為每次編輯複製整份專案，也不在滑鼠 move 時寫入歷史。SRT 替換確實影響全部字幕，故該命令保存被替換字幕；合併只保存新增字幕。ID 配置器單調遞增、Undo 不回收 ID，避免新分支重用識別碼。重開會恢復持久化的下一個 ID。整數 ID 使用 JSON 精確整數範圍，耗盡時拒絕配置。
 
-## v1.2 播放器與互動時間軸
+命令直接套用已接受的模型值，Undo/Redo 不重新驗證影片長度，避免影片變更後破壞舊狀態。套用後刷新表格、時間軸、索引與預覽。表格文字首次提交只回填該儲存格，保留既有編輯器和游標；之後 history replay 可刷新整表。`changeCues()` 用 ID→列索引一次對照，避免批次套用逐筆全表搜尋。
 
-videoReady 與 updatePlaybackUiState 統一控制影片相依操作；媒體狀態、錯誤與 seekable 變更驅動更新，操作入口另有守衛。EndOfMedia 仍允許重新播放及定位，切換來源和載入錯誤停用操作並清除打軸起點。
+QUndoStack 的 indexChanged／cleanChanged 驅動修改狀態。新建／開啟清空歷史；成功儲存 setClean；匯出與純播放／操作狀態不影響歷史。Undo 回到儲存位置會清除星號。Qt 編輯器透過原生 ShortcutOverride 處理自己的 Undo/Redo。堆疊銷毀前解除連接並刪除，再釋放 Ui，防止 clear 發出的訊號存取已釋放 UI。
 
-TimelineWidget 共用毫秒／像素、水平偏移繪製字幕與 V1，拖曳發出立即預覽與每 50 ms 至多一次 seek，release 無條件提交最後位置。自動捲動標記 internalScroll，其他水平捲動關閉 Auto Follow；捲動量不改變絕對影片時間。Fit 幾何以 QVideoSink 的來源尺寸及 KeepAspectRatio 計算，字幕定位使用同一內容矩形。
+## 時間及選取
 
-## v1.3 軌道與編輯資料流
+共用政策是 `0 <= startMs < endMs < 3600000000000`。影片載入後不建立新的超界時間；既有超界字幕可保持時間以編輯文字／軌道，或縮減既有超界區段修正（不得新增其他超界區段）。平移先驗證整批，任何非法或超界結果均拒絕，不部分完成。SRT／專案載入與來源切換從不裁切既有字幕。
 
-SubtitleTrack 的 id 為穩定的 quint64，name 為顯示名稱，QVector 的索引就是由上至下的排列順序。SubtitleItem.trackId 指向軌道，新增 ID 在視窗生命週期內不重用；重排不變更 ID。此模型將內容與軌道 metadata 分開，未來專案格式可序列化兩個陣列及其關聯，本版沒有專案檔案讀寫。
+清單選取會同步目前編輯軌道；一般 refreshTable 只同步時間軸選取，不覆蓋使用者主動選的軌道。新增、改名、排列保留目前 ID；刪除目前軌道改選前一軌（首軌則下一軌），Undo 恢復選取。播放器高亮與使用者選取分離。
 
-SubtitleLookup 的活動集合以 (-trackOrder, startMs, documentRow) 排序，取最大者；起訖事件建立區段，維持 [start,end) 與下層恢復。未知 ID 保守排至最後，正常 UI 僅允許既有軌道。SRT 不序列化 metadata，讀取預設 S1；UI 儲存多軌或改名時先確認資訊損失，全部 cue 仍交由 QSaveFile 安全保存。
+## 時間軸及播放器
 
-時間軸固定 96 px 左欄；內容 x = 96 + time/scale - scroll。字幕與 V1 共用座標。滑鼠命中決定 MoveCue、TrimStart、TrimEnd 或 Playhead；move 期間只保留 proposal，並以紅色無效提示／時間文字繪製；release 發出 cueEditRequested。MainWindow::commitCueEdit 驗證軌道、時間、影片範圍及實際差異後才修改資料、Dirty Flag、表格、索引與預覽。Escape 丟棄 proposal。拖曳預覽以 O(n) 掃描暫時起訖與軌道優先順序，不重建文件或 O(n log n) 索引；提交後才重建。
+時間軸固定 96 px 左欄，字幕與 V1 共用 `x = 96 + time/scale - scroll`。拖曳只保留 proposal；release 發出 cueEditRequested，MainWindow 驗證實際差異後建立一筆命令。Escape、失焦、setMedia(false)、dataChanged、setZoom 取消提案及邊緣計時器。移動／裁邊必須超過系統水平閾值才執行 snap 或 clamp；純垂直與微晃不改時間。cue press 不啟動 edgeTimer，真正拖曳後才啟動，edgeScroll 再檢查 moved；播放線維持定位與邊緣捲動。
 
-Snapping 比較端點與候選在時間座標的差，容差為 8 * msPerPixel；候選包含其他 cue 端點、播放線、次刻度、0 與影片 duration。移動比較兩端，裁邊只比較所拖端點。套用後仍經合法範圍 clamp。30 ms 邊緣計時器可在游標不動時持續捲動，internalScroll 區分程式捲動，避免關閉 Auto Follow。播放線 seek 維持 50 ms 節流，release 精確定位。
+Snapping 為 8 px 容差，候選含其他 cue 端點、播放線、次刻度、0 與影片結尾。30 ms timer 的 internalScroll 區分程式與手動捲動，維持 Auto Follow；播放線 seek 每 50 ms 節流，放開精確定位。Alt 強制移動，小於 6 px 區塊直接移動，其他邊緣寬 min(5,width/4)。
 
-播放器狀態仍由 videoReady/updatePlaybackUiState 管理；載入、失敗及無媒體清除打軸起點、取消互動，定位入口另驗證 seekable。ApplicationDeactivate 隱藏字幕工具窗、ApplicationActivate 恢復；隱藏時仍更新幾何，維持縮放後 bounds，切換媒體期間隱藏，成功載入後再同步。Fit 與 Designer 的 16:9 預覽容器保留。正式建置要求 Qt 6.5+；qmake 使用獨立 generated-ui 路徑，避免本機舊 uic 標頭遮蔽。
+可見 cue 僅於資料、捲動、縮放、尺寸變更後重算。播放只重繪播放線前後細條，dirty region 過濾不相交矩形。同像素位置／相同選取不重繪。保留 v1.3.1 反向略過完全重複且被遮住的不透明矩形優化；不改字幕模型或順序。拖曳預覽／吸附 O(n)，提交才重建完整索引與表格。大量字幕的實測結果見 TEST_REPORT.md，沒有未經測量的 FPS 保證。
 
-## v1.3.1 互動修正
+videoReady 與 updatePlaybackUiState 控制影片相依操作，入口仍有守衛。EndOfMedia 可重播與定位，載入／錯誤清除 F1 起點。QSignalBlocker 防止程式填表／背景高亮／回填滑桿形成修改循環。編輯器可見時暫緩高亮與自動捲動。ApplicationDeactivate 隱藏字幕工具窗，恢復時重新定位；預覽使用來源尺寸與 KeepAspectRatio 計算內容矩形。
 
-MoveCue 以螢幕水平位移達 QApplication::startDragDistance() 才啟用時間變動；垂直操作不執行 snap 或時間 clamp，也不啟動水平邊緣捲動。啟用水平移動後，時間差使用含水平捲軸的絕對座標；軌道命中包含垂直捲軸偏移。commitCueEdit 僅允許時間完全未變的超界字幕跨軌，其他時間修改仍驗證影片邊界。
-
-cueMode 共用於游標與按下判定，邊緣為 min(5, width/4) px，小於 6 px 或 Alt 強制 MoveCue。hitCue 與繪圖均依選取優先、起點及文件列決定堆疊；刻度 y<30 只操作播放線，內容裁切於 y>=30。失焦取消 proposal，setMedia(false)、dataChanged、setZoom 保留取消行為。
-
-繪圖在原有排序後以反向遍歷略過完全相同且被遮住的不透明畫面矩形，保留部分重疊與選取優先；不修改字幕資料或時間。mouseMove 仍以 O(n) 搜尋 snapping 及預覽，只有提交才重建字幕表格及完整時間索引。新增字幕使用 player.position()，成功才設定 modified 並刷新、選取新列。
+QObject 子物件由 parent 擁有，延遲 callback 帶 this context。正式建置要求 Qt 6.5+，qmake 使用獨立 generated-ui，避免舊 uic 標頭遮蔽。沒有新增第三方依賴、工作執行緒或影片輸出路徑。

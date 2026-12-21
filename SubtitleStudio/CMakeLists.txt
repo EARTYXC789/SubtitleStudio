@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 1.3.1 LANGUAGES CXX)
+project(SubtitleStudio VERSION 1.4.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -19,7 +19,7 @@ set(PROJECT_SOURCES
         timelinewidget.cpp timelinewidget.h
         mainwindow.h
         mainwindow.ui
-        subtitlelookup.hpp subtitleitem.hpp subtitleitem.cpp srtfilehandler.hpp srtfilehandler.cpp
+        editcommand.hpp projectfile.hpp subtitletimepolicy.hpp version.hpp subtitlelookup.hpp subtitleitem.hpp subtitleitem.cpp srtfilehandler.hpp srtfilehandler.cpp
 )
 
 qt_add_executable(SubtitleStudio MANUAL_FINALIZATION ${PROJECT_SOURCES})
@@ -113,4 +113,20 @@ if(BUILD_TESTING)
     target_link_libraries(track_tests PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets)
     add_test(NAME track_tests COMMAND track_tests -platform offscreen)
     set_tests_properties(track_tests PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(project_tests tests/project_tests.cpp subtitleitem.cpp)
+    target_include_directories(project_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(project_tests PRIVATE Qt6::Core)
+    add_test(NAME project_tests COMMAND project_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(undo_tests tests/undo_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui timelinewidget.cpp timelinewidget.h subtitleitem.cpp srtfilehandler.cpp)
+    target_include_directories(undo_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(undo_tests PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_link_libraries(undo_tests PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets)
+    add_test(NAME undo_tests COMMAND undo_tests -platform offscreen)
+    set_tests_properties(undo_tests PROPERTIES TIMEOUT 60)
 endif()

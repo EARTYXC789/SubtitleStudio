@@ -32,6 +32,12 @@
 #include <QHBoxLayout>
 #include <QHash>
 #include <tuple>
+#include "editcommand.hpp"
+#include "subtitletimepolicy.hpp"
+#include <memory>
+#include <QKeyEvent>
+#include <QTextEdit>
+#include <QPlainTextEdit>
 
 // 透明頂層 QLabel 在部分 Windows 樣式不繪製樣式表邊框，明確畫出藍色細框。
 class SubtitlePreviewLabel : public QLabel
@@ -90,6 +96,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     qApp->installEventFilter(this);
 
     setupTimeline();
+    history = new QUndoStack(this);
+    history->setUndoLimit(200);
+    connect(history, &QUndoStack::indexChanged, this, [this] {
+        modified = !history->isClean(); updateState();
+    });
+    connect(history, &QUndoStack::cleanChanged, this, [this] {
+        modified = !history->isClean(); updateState();
+    });
     auto *saveAs = new QAction(tr("另存新檔"), this);
     saveAs->setObjectName("actionSaveAs");
     saveAs->setShortcut(QKeySequence::SaveAs);
@@ -99,10 +113,27 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     ui->subtitleMenu->addAction(edit);
     auto *toolbar = addToolBar(tr("字幕工具列"));
     toolbar->setObjectName("subtitleToolBar");
+    auto *editMenu = menuBar()->addMenu(tr("編輯"));
+    auto *undo = history->createUndoAction(this, tr("復原"));
+    auto *redo = history->createRedoAction(this, tr("重做"));
+    undo->setObjectName("actionUndo"); redo->setObjectName("actionRedo");
+    undo->setShortcut(QKeySequence::Undo);
+    redo->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)});
+    editMenu->addActions({undo, redo}); toolbar->addActions({undo, redo});
     toolbar->addActions({ui->actionNew, ui->actionImport, ui->actionAddCue,
                         edit, ui->actionRemoveCue, ui->actionSave, saveAs});
     ui->actionNew->setShortcut(QKeySequence::New);
-    ui->actionImport->setShortcut(QKeySequence::Open);
+    ui->actionImport->setShortcut(QKeySequence());
+    ui->actionNew->setText(tr("新增專案"));ui->newButton->setText(tr("新增專案"));
+    ui->actionSave->setText(tr("儲存專案"));ui->saveButton->setText(tr("儲存專案"));
+    saveAs->setText(tr("另存專案"));ui->actionImport->setText(tr("匯入 SRT 字幕"));
+    ui->importButton->setText(tr("匯入 SRT"));ui->actionOpen->setText(tr("開啟或重新連結影片"));
+    ui->actionOpen->setShortcut(QKeySequence());
+    auto *open = new QAction(tr("開啟專案"),this);open->setObjectName("actionOpenProject");
+    open->setShortcut(QKeySequence::Open);ui->fileMenu->insertAction(ui->actionSave,open);toolbar->addAction(open);
+    connect(open,&QAction::triggered,this,&MainWindow::openProject);
+    auto *exportSrt = new QAction(tr("匯出 SRT 字幕"),this);exportSrt->setObjectName("actionExportSrt");
+    ui->fileMenu->addAction(exportSrt);connect(exportSrt,&QAction::triggered,this,&MainWindow::exportFile);
     ui->actionSave->setShortcut(QKeySequence::Save);
     connect(ui->actionNew, &QAction::triggered, this, &MainWindow::newFile);
     connect(ui->actionImport, &QAction::triggered, this, &MainWindow::importFile);
@@ -140,18 +171,32 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     updatePlaybackUiState();
 }
 
-MainWindow::~MainWindow() { delete ui; }
+MainWindow::~MainWindow() {
+    // QUndoStack clears commands on destruction and can emit clean/index signals.
+    disconnect(history,nullptr,this,nullptr);delete history;history=nullptr;
+    delete ui;
+}
 
 void MainWindow::updateState()
 {
-    setWindowTitle(tr("Subtitle Studio v1.3.1-beta — %1[*]").arg(currentPath.isEmpty() ? tr("未命名.srt") : QFileInfo(currentPath).fileName()));
+    setWindowTitle(tr("Subtitle Studio v1.4.0-beta — %1[*]").arg(projectName));
     setWindowModified(modified);
     ui->subtitleCount->setText(tr("%1 筆").arg(subtitles.size()));
     ui->statusBar->showMessage(tr("%1 | %2 段字幕 | UTF-8").arg(currentPath.isEmpty() ? tr("未命名") : currentPath).arg(subtitles.size()));
+    const bool selected=!ui->subtitleTable->selectionModel()->selectedRows().isEmpty();
+    ui->actionRemoveCue->setEnabled(selected);ui->removeCueButton->setEnabled(selected);
+    if(auto *edit=findChild<QAction*>("actionEditCue"))edit->setEnabled(ui->subtitleTable->currentRow()>=0 && !subtitles.isEmpty());
+    ui->actionShift->setEnabled(!subtitles.isEmpty());ui->shiftButton->setEnabled(!subtitles.isEmpty());
+    if(trackSelector){
+        const int index=subtitleTrackIndex(tracks,trackSelector->currentData().toULongLong());
+        for(const auto &entry:QVector<QPair<QString,bool>>{{"deleteTrackButton",tracks.size()>1},{"raiseTrackButton",index>0},{"lowerTrackButton",index>=0&&index<tracks.size()-1}})
+            if(auto *button=findChild<QPushButton*>(entry.first))button->setEnabled(entry.second);
+    }
 }
 
 void MainWindow::refreshTable()
 {
+    ensureCueIds();
     // 阻擋程式填入表格所產生的訊號，避免誤判為使用者修改。
     QSignalBlocker blocker(ui->subtitleTable);
     ui->subtitleTable->setRowCount(subtitles.size());
@@ -170,7 +215,7 @@ void MainWindow::refreshTable()
     clickTimer->stop();
     activeRow = -1;
     lookup.rebuild(subtitles, tracks);
-    if (timeline) { timeline->dataChanged(); syncSelection(); }
+    if (timeline) { timeline->dataChanged(); QSet<int> rows; for(const auto &index:ui->subtitleTable->selectionModel()->selectedRows()) rows.insert(index.row()); timeline->setSelection(rows); }
     syncPosition(player->position());
     updateState();
 }
@@ -192,15 +237,15 @@ void MainWindow::editCell(int row, int column)
         for (const auto &line : value.split('\n')) if (line.trimmed().isEmpty()) valid = false;
         if (value.contains('\r')) valid = false;
     }
-    if (!valid || candidate.endMs <= candidate.startMs) {
-        QMessageBox::warning(this, tr("字幕格式錯誤"), tr("時間格式為 HH:mm:ss,zzz，結束須晚於開始；字幕不可包含空白分隔行。"));
+    if (!valid || !SubtitleTimePolicy::editAllowed(candidate.startMs,candidate.endMs,
+            subtitles[row].startMs,subtitles[row].endMs,videoReady()?player->duration():-1)) {
+        QMessageBox::warning(this, tr("字幕格式錯誤"), tr("時間格式為 HH:mm:ss,zzz，開始不得為負、結束須晚於開始，且不得建立新的影片超界時間；字幕不可包含空白分隔行。"));
     } else {
         // cellChanged also fires for presentation roles and repeated editor commits.
         // Only a real data change should mark an already saved document dirty.
         if (candidate.startMs != subtitles[row].startMs || candidate.endMs != subtitles[row].endMs
             || candidate.text != subtitles[row].text || candidate.trackId != subtitles[row].trackId) {
-            subtitles[row] = candidate;
-            modified = true;
+            changeCues(tr("修改字幕"), {subtitles[row]}, {candidate}, false);
         }
     }
     // 只更新原儲存格，避免重建整張表格使編輯器、游標與焦點失效。
@@ -212,7 +257,7 @@ void MainWindow::editCell(int row, int column)
     if (column == 4) ui->subtitleTable->item(row, column)->setText(tracks[qMax(0,subtitleTrackIndex(tracks,saved.trackId))].name);
     clickTimer->stop();
     lookup.rebuild(subtitles, tracks);
-    if (timeline) { timeline->dataChanged(); syncSelection(); }
+    if (timeline) { timeline->dataChanged(); QSet<int> rows; for(const auto &index:ui->subtitleTable->selectionModel()->selectedRows()) rows.insert(index.row()); timeline->setSelection(rows); }
     ui->subtitleTable->resizeRowToContents(row);
     syncPosition(player->position());
     updateState();
@@ -228,60 +273,82 @@ bool MainWindow::confirmChanges()
 
 bool MainWindow::saveFile(bool saveAs)
 {
-    if ((tracks.size()>1 || tracks.first().name!=QStringLiteral("S1")) && QMessageBox::warning(this,tr("SRT 軌道資訊"),
-        tr("SRT 將保存所有字幕文字與時間，但無法保存軌道名稱、排列或歸屬。重新匯入會全部分配至 S1。仍要儲存嗎？"),QMessageBox::Save|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Save) return false;
-    QString path = currentPath;
-    if (saveAs || path.isEmpty()) {
-        path = QFileDialog::getSaveFileName(this, tr("儲存字幕"), path, tr("SRT 字幕 (*.srt)"));
-        if (path.isEmpty()) return false;
-        if (!path.endsWith(".srt", Qt::CaseInsensitive)) {
-            path += ".srt";
-            // The native dialog only checked the name before the extension was added.
-            if (QFileInfo::exists(path) && QMessageBox::question(this, tr("確認覆寫"),
-                tr("%1 已存在，要覆寫嗎？").arg(path), QMessageBox::Yes | QMessageBox::Cancel,
-                QMessageBox::Cancel) != QMessageBox::Yes) return false;
+    QString path=currentPath;
+    if(saveAs || path.isEmpty()) {
+        path=QFileDialog::getSaveFileName(this,tr("儲存專案"),path,tr("Subtitle Studio Project (*.ssp)"));
+        if(path.isEmpty())return false;
+        if(!path.endsWith(".ssp",Qt::CaseInsensitive)) {
+            path+=".ssp";
+            if(QFileInfo::exists(path) && QMessageBox::question(this,tr("確認覆寫"),tr("%1 已存在，要覆寫嗎？").arg(path),
+                QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return false;
         }
     }
-    QString error;
-    if (!SrtFileHandler::save(path, subtitles, error)) {
-        QMessageBox::warning(this, tr("儲存失敗"), error); return false;
-    }
-    currentPath = path; modified = false; updateState(); return true;
+    QString error;if(!saveProjectTo(path,error)){QMessageBox::warning(this,tr("儲存失敗"),error);return false;}return true;
 }
 
 void MainWindow::newFile()
 {
-    if (!confirmChanges()) return;
-    pendingStart = -1; timingStatus->setText(tr("F1 記錄開始 / F2 建立字幕"));
-    tracks = {{1, QStringLiteral("S1")}}; refreshTracks();
-    subtitles.clear(); currentPath.clear(); modified = false; refreshTable();
+    if(!confirmChanges())return;
+    pendingStart=-1;restorePosition=-1;previewRow=-1;
+    subtitles.clear();tracks={{1,QStringLiteral("S1")}};nextCueId=1;nextTrackId=2;
+    currentPath.clear();projectName=tr("未命名");createdWith=QString::fromLatin1(StudioVersion::display);applyVideoSource(QString());
+    history->clear();modified=false;refreshTracks();refreshTable();
+    timingStatus->setText(tr("F1 記錄開始 / F2 建立字幕"));
+}
+
+void MainWindow::openProject()
+{
+    const QString path=QFileDialog::getOpenFileName(this,tr("開啟專案"),{},tr("Subtitle Studio Project (*.ssp)"));
+    if(path.isEmpty())return;
+    // Validate before asking to discard the current document or saving it.
+    StudioProject candidate;QString error;
+    if(!ProjectFile::load(path,candidate,error)){QMessageBox::warning(this,tr("開啟失敗"),error);return;}
+    if(!confirmChanges())return;
+    if(!loadProjectFrom(path,error)){QMessageBox::warning(this,tr("開啟失敗"),error);return;}
+    if(!videoPath.isEmpty() && !QFileInfo::exists(videoPath))
+        QMessageBox::information(this,tr("影片不存在"),tr("已保留所有字幕與軌道。請使用「開啟或重新連結影片」指定影片：\n%1").arg(videoPath));
 }
 
 void MainWindow::importFile()
 {
-    if (!confirmChanges()) return;
-    const QString path = QFileDialog::getOpenFileName(this, tr("匯入字幕"), {}, tr("SRT 字幕 (*.srt)"));
-    if (path.isEmpty()) return;
-    QVector<SubtitleItem> loaded;
-    QString error;
-    if (!SrtFileHandler::load(path, loaded, error)) {
-        QMessageBox::warning(this, tr("匯入失敗"), error); return;
+    const QString path=QFileDialog::getOpenFileName(this,tr("匯入 SRT 字幕"),{},tr("SRT 字幕 (*.srt)"));
+    if(path.isEmpty())return;
+    bool replace=false;
+    if(!subtitles.isEmpty()) {
+        QMessageBox choice(QMessageBox::Question,tr("匯入 SRT"),tr("合併到目前編輯軌道，或替換全部字幕？軌道設定會保留。"),QMessageBox::Cancel,this);
+        auto *merge=choice.addButton(tr("合併"),QMessageBox::AcceptRole);
+        auto *replacement=choice.addButton(tr("替換全部字幕"),QMessageBox::DestructiveRole);
+        choice.exec();if(choice.clickedButton()!=merge && choice.clickedButton()!=replacement)return;
+        replace=choice.clickedButton()==replacement;
+        if(replace && QMessageBox::question(this,tr("確認替換"),tr("替換目前全部字幕？此操作可復原。"),
+            QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
     }
-    pendingStart = -1; timingStatus->setText(tr("F1 記錄開始 / F2 建立字幕"));
-    tracks = {{1, QStringLiteral("S1")}}; refreshTracks();
-    subtitles = loaded; currentPath = path; modified = false; refreshTable();
+    QString error;if(!importSrtFrom(path,replace,error))QMessageBox::warning(this,tr("匯入失敗"),error);
 }
 
+void MainWindow::exportFile()
+{
+    if(tracks.size()>1 && QMessageBox::warning(this,tr("SRT 軌道限制"),tr("將依開始時間、軌道順序及穩定 ID 匯出全部字幕。SRT 無法保存軌道、ID 或專案設定。"),
+        QMessageBox::Save|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Save)return;
+    QString path=QFileDialog::getSaveFileName(this,tr("匯出 SRT 字幕"),{},tr("SRT 字幕 (*.srt)"));if(path.isEmpty())return;
+    if(!path.endsWith(".srt",Qt::CaseInsensitive)) {
+        path+=".srt";
+        if(QFileInfo::exists(path) && QMessageBox::question(this,tr("確認覆寫"),tr("%1 已存在，要覆寫嗎？").arg(path),
+            QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+    }
+    QString error;if(!exportSrtTo(path,error))QMessageBox::warning(this,tr("匯出失敗"),error);
+}
 void MainWindow::addSubtitle()
 {
     if (!videoReady()) return;
     SubtitleItem item;
     item.startMs = player->position();
     if (item.startMs >= player->duration()) { timingStatus->setText(tr("播放位置已到影片結尾，無法新增字幕。")); return; }
-    item.endMs = qMin(item.startMs + 2000, player->duration());
+    item.endMs = qMin(qMin(item.startMs + 2000, player->duration()), SubtitleTimePolicy::limit-1);
+    if(!SubtitleTimePolicy::valid(item.startMs,item.endMs))return;
     item.trackId = trackSelector ? trackSelector->currentData().toULongLong() : tracks.first().id;
     item.text = tr("新字幕");
-    subtitles.append(item); modified = true; refreshTable();
+    if(!insertCue(item))return;
     ui->subtitleTable->setCurrentCell(subtitles.size() - 1, 3);
 }
 
@@ -289,10 +356,16 @@ void MainWindow::removeSubtitle()
 {
     auto rows = ui->subtitleTable->selectionModel()->selectedRows();
     if (rows.isEmpty()) return;
-    // 由後往前刪除，避免前面的刪除使後面的索引位移。
-    std::sort(rows.begin(), rows.end(), [](const QModelIndex &a, const QModelIndex &b) { return a.row() > b.row(); });
-    for (const auto &row : rows) subtitles.removeAt(row.row());
-    modified = true; refreshTable();
+    ensureCueIds();
+    std::sort(rows.begin(), rows.end(), [](const QModelIndex &a, const QModelIndex &b) { return a.row() < b.row(); });
+    QVector<QPair<int, SubtitleItem>> removed;
+    for (const auto &row : rows) removed.append({row.row(), subtitles[row.row()]});
+    executeEdit(tr("刪除字幕"), [this, removed] {
+        QSet<quint64> ids;for(const auto &entry:removed)ids.insert(entry.second.id);
+        subtitles.erase(std::remove_if(subtitles.begin(),subtitles.end(),[&ids](const SubtitleItem &cue){return ids.contains(cue.id);}),subtitles.end());
+    }, [this, removed] {
+        for (const auto &entry : removed) subtitles.insert(qMin(entry.first, int(subtitles.size())), entry.second);
+    });
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
@@ -412,16 +485,17 @@ void MainWindow::setupPlayer()
         else if (videoReady()) ui->mediaState->setText(tr("影片已載入"));
         else ui->mediaState->setText(tr("尚未開啟影片"));
         updatePlaybackUiState();
-        if(videoReady())syncPosition(player->position());
+        if(videoReady()){restorePlaybackPosition();syncPosition(player->position());}
     });
     connect(player, &QMediaPlayer::positionChanged, this, &MainWindow::syncPosition);
     connect(player, &QMediaPlayer::durationChanged, this, [this](qint64 duration) {
         updatePlaybackUiState();
         if (timeline) timeline->setDuration(duration);
         ui->positionSlider->setRange(0, int(qMin(duration, qint64(INT_MAX))));
+        restorePlaybackPosition();
         syncPosition(player->position());
     });
-    connect(player, &QMediaPlayer::seekableChanged, this, [this] { updatePlaybackUiState(); });
+    connect(player, &QMediaPlayer::seekableChanged, this, [this] { updatePlaybackUiState(); restorePlaybackPosition(); });
     connect(ui->positionSlider, &QSlider::sliderMoved, this, [this](int value) { seek(value); });
     connect(ui->positionSlider, &QSlider::valueChanged, this, [this](int value) {
         if (!ui->positionSlider->isSliderDown()) seek(value);
@@ -442,14 +516,7 @@ void MainWindow::openVideo()
     const QString path = QFileDialog::getOpenFileName(this, tr("開啟影片"), {},
         tr("影片 (*.mp4 *.mkv *.avi *.mov *.webm *.wmv);;所有檔案 (*)"));
     if (path.isEmpty()) return;
-    pendingStart = -1; timingStatus->setText(tr("F1 記錄開始 / F2 建立字幕"));
-    clickTimer->stop(); player->stop();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    player->setSource(QUrl::fromLocalFile(path));
-#else
-    player->setMedia(QUrl::fromLocalFile(path));
-#endif
-    syncPosition(0);
+    relinkVideo(path);
 }
 
 void MainWindow::seek(qint64 position)
@@ -472,6 +539,7 @@ void MainWindow::syncPosition(qint64 position)
     if (!ui->positionSlider->isSliderDown()) ui->positionSlider->setValue(int(qMin(position, qint64(INT_MAX))));
     ui->playbackTime->setText(SubtitleItem::formatTime(position) + " / " + SubtitleItem::formatTime(player->duration()));
     int row = lookup.find(position);
+    if(row>=subtitles.size())row=-1;
     if(previewRow>=0 && previewRow<subtitles.size()) {
         QHash<quint64,int> rank;for(int i=0;i<tracks.size();++i)rank.insert(tracks[i].id,i);
         row=-1;std::tuple<int,qint64,int> best;
@@ -507,6 +575,14 @@ void MainWindow::syncPosition(qint64 position)
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     const auto type = event->type();
+    if(type==QEvent::ShortcutOverride && (qobject_cast<QLineEdit*>(watched)
+        || qobject_cast<QTextEdit*>(watched) || qobject_cast<QPlainTextEdit*>(watched))) {
+        const auto *key=static_cast<QKeyEvent*>(event);
+        if(key->modifiers().testFlag(Qt::ControlModifier)
+            && (key->key()==Qt::Key_Z || key->key()==Qt::Key_Y)) {
+            event->accept();return true;
+        }
+    }
     if (watched == qApp && (type == QEvent::ApplicationDeactivate || type == QEvent::ApplicationActivate)) {
         previewSuspended = type == QEvent::ApplicationDeactivate; positionSubtitle();
     }
@@ -556,7 +632,7 @@ void MainWindow::setupTimeline()
     timeline = new TimelineWidget(&subtitles, this);
     timeline->setTracks(&tracks);
     ui->timelinePanelLayout->addWidget(timeline);
-    auto *zoom = new QComboBox(this);
+    auto *zoom = new QComboBox(this);zoom->setObjectName("timelineZoom");
     zoom->addItem(tr("放大：10 ms / px"), 10);
     zoom->addItem(tr("一般：50 ms / px"), 50);
     zoom->addItem(tr("縮小：200 ms / px"), 200);
@@ -567,6 +643,7 @@ void MainWindow::setupTimeline()
     ui->timelinePanelLayout->addLayout(timelineOptions);
     auto *trackBar = new QHBoxLayout;
     trackSelector = new QComboBox(this);trackSelector->setObjectName("trackSelector");trackBar->addWidget(trackSelector);
+    connect(trackSelector,&QComboBox::currentIndexChanged,this,[this]{if(history)updateState();});
     auto button = [&](const QString &text, const QString &name, auto callback) {
         auto *b = new QPushButton(text,this);b->setObjectName(name);trackBar->addWidget(b);connect(b,&QPushButton::clicked,this,callback);
     };
@@ -583,7 +660,7 @@ void MainWindow::setupTimeline()
         bool ok=false;QString name=QInputDialog::getText(this,tr("軌道名稱"),tr("名稱"),QLineEdit::Normal,tracks[index].name,&ok).trimmed();
         if(!ok || name.isEmpty() || name==tracks[index].name)return;
         for(const auto &track:tracks)if(track.name==name)return;
-        tracks[index].name=name;modified=true;refreshTracks();refreshTable();
+        renameTrack(tracks[index].id, name);
     });
     ui->timelinePanelLayout->addLayout(trackBar);refreshTracks();
     auto *snap = new QCheckBox(tr("Snapping"),this);snap->setObjectName("snapping");snap->setChecked(true);
@@ -632,6 +709,7 @@ void MainWindow::syncSelection()
     timeline->setSelection(rows);
     const int row=ui->subtitleTable->currentRow();
     if(trackSelector && row>=0 && row<subtitles.size())trackSelector->setCurrentIndex(subtitleTrackIndex(tracks,subtitles[row].trackId));
+    if(history)updateState();
 }
 void MainWindow::markStart()
 {
@@ -647,9 +725,9 @@ void MainWindow::markEnd()
     if (!videoReady() || !player->isSeekable()) return;
     if (pendingStart < 0) { QMessageBox::warning(this, tr("快速打軸"), tr("請先按 F1 記錄開始時間。")); return; }
     const qint64 end = qMin(player->position(), player->duration());
-    if (end <= pendingStart) { QMessageBox::warning(this, tr("快速打軸"), tr("結束時間必須晚於開始時間。")); return; }
-    subtitles.append({int(subtitles.size()) + 1, pendingStart, end, tr("新字幕"), trackSelector->currentData().toULongLong()});
-    pendingStart = -1; modified = true; refreshTable();
+    if (!SubtitleTimePolicy::valid(pendingStart,end)) { QMessageBox::warning(this, tr("快速打軸"), tr("結束時間必須晚於開始時間，且時間不得超出 SRT 支援範圍。")); return; }
+    if(!insertCue({int(subtitles.size()) + 1, pendingStart, end, tr("新字幕"), trackSelector->currentData().toULongLong()}))return;
+    pendingStart = -1;
     ui->subtitleTable->setCurrentCell(subtitles.size() - 1, 3);
     ui->subtitleTable->setFocus();
     ui->subtitleTable->editItem(ui->subtitleTable->item(subtitles.size() - 1, 3));
@@ -664,14 +742,16 @@ bool MainWindow::shiftTimes(qint64 delta, bool selectedOnly, QString &error)
     constexpr qint64 limit = 3600000000000LL;
     for (int row : rows) {
         const auto &cue = subtitles[row];
-        if (cue.startMs < 0 || cue.endMs <= cue.startMs || cue.endMs >= limit
-            || delta < -cue.startMs || delta >= limit - cue.endMs) {
-            error = tr("平移後時間無效：開始不得小於 0，時間不得超出 SRT 支援範圍。所有字幕均未修改。"); return false;
+        if (!SubtitleTimePolicy::valid(cue.startMs,cue.endMs)
+            || delta < -cue.startMs || delta >= limit - cue.endMs
+            || (videoReady() && delta > player->duration()-cue.endMs)) {
+            error = tr("平移後時間無效：開始不得小於 0，時間不得超出 SRT 支援範圍或已載入影片長度。所有字幕均未修改。"); return false;
         }
     }
     if (delta == 0) return true;
-    for (int row : rows) { subtitles[row].startMs += delta; subtitles[row].endMs += delta; }
-    modified = true; refreshTable(); return true;
+    ensureCueIds(); QVector<SubtitleItem> before, after;
+    for (int row : rows) { before.append(subtitles[row]); auto cue=subtitles[row]; cue.startMs+=delta; cue.endMs+=delta; after.append(cue); }
+    changeCues(tr("字幕時間平移"), before, after); return true;
 }
 void MainWindow::shiftDialog()
 {
@@ -720,27 +800,175 @@ void MainWindow::refreshTracks() {
     if(timeline)timeline->dataChanged();
 }
 void MainWindow::addTrack() {
+    if(nextTrackId>=9007199254740991ULL){timingStatus->setText(tr("軌道 ID 已用盡。"));return;}
     const auto id=nextTrackId++;QString name=QString("S%1").arg(id);
     while(std::any_of(tracks.begin(),tracks.end(),[&](const SubtitleTrack &t){return t.name==name;}))name+=QStringLiteral("_");
-    tracks.append({id,name});modified=true;refreshTracks();
-    refreshTable();trackSelector->setCurrentIndex(tracks.size()-1);
+    const auto selected=trackSelector->currentData().toULongLong();
+    executeEdit(tr("新增軌道"), [this,id,name,selected] {
+        tracks.append({id,name});refreshTracks();trackSelector->setCurrentIndex(subtitleTrackIndex(tracks,selected));
+    }, [this,id,selected] {
+        int index=subtitleTrackIndex(tracks,id);if(index>=0)tracks.removeAt(index);
+        refreshTracks();trackSelector->setCurrentIndex(qMax(0,subtitleTrackIndex(tracks,selected)));
+    });
 }
 bool MainWindow::deleteTrack(quint64 id) {
     int index=subtitleTrackIndex(tracks,id);if(index<0 || tracks.size()<2)return false;
     const auto target=tracks[index==0?1:index-1].id;
-    for(auto &cue:subtitles)if(cue.trackId==id)cue.trackId=target;
-    tracks.removeAt(index);modified=true;refreshTracks();refreshTable();return true;
+    ensureCueIds();QSet<quint64> affected;
+    for(const auto &cue:subtitles)if(cue.trackId==id)affected.insert(cue.id);
+    const auto removed=tracks[index];const auto selected=trackSelector->currentData().toULongLong();
+    executeEdit(tr("刪除軌道"), [this,id,target,affected,selected] {
+        for(auto &cue:subtitles)if(affected.contains(cue.id))cue.trackId=target;
+        int index=subtitleTrackIndex(tracks,id);if(index>=0)tracks.removeAt(index);
+        refreshTracks();trackSelector->setCurrentIndex(subtitleTrackIndex(tracks,selected==id?target:selected));
+    }, [this,index,removed,affected,selected] {
+        tracks.insert(index,removed);
+        for(auto &cue:subtitles)if(affected.contains(cue.id))cue.trackId=removed.id;
+        refreshTracks();trackSelector->setCurrentIndex(qMax(0,subtitleTrackIndex(tracks,selected)));
+    });return true;
 }
 bool MainWindow::moveTrack(quint64 id,int delta) {
     int index=subtitleTrackIndex(tracks,id), target=index+delta;
     if(index<0 || target<0 || target>=tracks.size() || target==index)return false;
-    tracks.move(index,target);modified=true;refreshTracks();refreshTable();return true;
+    executeEdit(tr("排列軌道"), [this,id,target] {
+        tracks.move(subtitleTrackIndex(tracks,id),target);refreshTracks();
+    }, [this,id,index] {
+        tracks.move(subtitleTrackIndex(tracks,id),index);refreshTracks();
+    });return true;
 }
 bool MainWindow::commitCueEdit(int row,qint64 start,qint64 end,quint64 trackId) {
     if(row<0 || row>=subtitles.size() || subtitleTrackIndex(tracks,trackId)<0)return false;
-    auto &cue=subtitles[row];
+    const auto cue=subtitles[row];
     if(cue.startMs==start && cue.endMs==end && cue.trackId==trackId)return false;
-    if(start<0 || end<=start || end>=3600000000000LL || (videoReady() && end>player->duration() && (start!=cue.startMs || end!=cue.endMs)))return false;
-    cue.startMs=start;cue.endMs=end;cue.trackId=trackId;modified=true;refreshTable();
+    if(!SubtitleTimePolicy::editAllowed(start,end,cue.startMs,cue.endMs,videoReady()?player->duration():-1))return false;
+    auto candidate=cue;candidate.startMs=start;candidate.endMs=end;candidate.trackId=trackId;
+    changeCues(tr("移動或裁切字幕"), {cue}, {candidate});
     ui->subtitleTable->selectRow(row);ui->subtitleTable->setCurrentCell(row,3);return true;
+}
+
+int MainWindow::cueRow(quint64 id) const {
+    for(int row=0;row<subtitles.size();++row)if(subtitles[row].id==id)return row;
+    return -1;
+}
+
+void MainWindow::ensureCueIds() {
+    // Also accepts data initialized by import or tests. Normal edits retain IDs.
+    for(const auto &cue:subtitles)nextCueId=qMax(nextCueId,cue.id+1);
+    QSet<quint64> used;
+    for(auto &cue:subtitles){if(!cue.id || used.contains(cue.id))cue.id=nextCueId++;used.insert(cue.id);}
+}
+
+void MainWindow::executeEdit(const QString &label, std::function<void()> redo,
+                             std::function<void()> undo, bool refresh) {
+    auto wrap=[this,refresh](std::function<void()> operation) {
+        return [this,refresh,operation] {
+            operation();
+            if(refresh)refreshTable();
+            else {lookup.rebuild(subtitles,tracks);if(timeline)timeline->dataChanged();syncPosition(player->position());}
+        };
+    };
+    history->push(new EditCommand(label,wrap(std::move(redo)),wrap(std::move(undo))));
+}
+
+void MainWindow::changeCues(const QString &label, const QVector<SubtitleItem> &before,
+                            const QVector<SubtitleItem> &after, bool refresh) {
+    auto apply=[this](const QVector<SubtitleItem> &values) {
+        QHash<quint64,int> rows;for(int row=0;row<subtitles.size();++row)rows.insert(subtitles[row].id,row);
+        for(const auto &cue:values){int row=rows.value(cue.id,-1);if(row>=0)subtitles[row]=cue;}
+    };
+    // Only the initial cell commit avoids replacing its live editor. History replay refreshes.
+    auto first=std::make_shared<bool>(true);
+    history->push(new EditCommand(label, [this,apply,after,refresh,first] {
+        apply(after);if(refresh || !*first)refreshTable();*first=false;
+    }, [this,apply,before] {apply(before);refreshTable();}));
+}
+
+bool MainWindow::insertCue(SubtitleItem cue) {
+    if(nextCueId>=9007199254740991ULL){timingStatus->setText(tr("字幕 ID 已用盡。"));return false;}
+    cue.id=nextCueId++;
+    executeEdit(tr("新增字幕"), [this,cue]{subtitles.append(cue);}, [this,id=cue.id]{int row=cueRow(id);if(row>=0)subtitles.removeAt(row);});
+    return true;
+}
+
+bool MainWindow::renameTrack(quint64 id,const QString &name) {
+    int index=subtitleTrackIndex(tracks,id);
+    if(index<0 || name.trimmed().isEmpty() || name==tracks[index].name)return false;
+    for(const auto &track:tracks)if(track.id!=id && track.name==name)return false;
+    const auto before=tracks[index].name;
+    auto apply=[this,id](const QString &value){int index=subtitleTrackIndex(tracks,id);if(index>=0)tracks[index].name=value;refreshTracks();};
+    executeEdit(tr("重新命名軌道"),[apply,name]{apply(name);},[apply,before]{apply(before);});return true;
+}
+
+StudioProject MainWindow::projectData() const {
+    StudioProject p;p.appVersion=createdWith;p.name=projectName;p.videoPath=videoPath;p.tracks=tracks;p.cues=subtitles;
+    p.nextCueId=nextCueId;p.nextTrackId=nextTrackId;p.selectedTrack=trackSelector->currentData().toULongLong();
+    p.position=restorePosition>=0?restorePosition:player->position();p.zoom=timeline->zoomValue();
+    p.snapping=timeline->snappingEnabled();p.autoFollow=timeline->autoFollowEnabled();return p;
+}
+
+bool MainWindow::saveProjectTo(const QString &path,QString &error) {
+    ensureCueIds();auto p=projectData();
+    if(currentPath.isEmpty() && projectName==tr("未命名"))p.name=QFileInfo(path).completeBaseName();
+    if(!ProjectFile::save(path,p,error))return false;
+    currentPath=QFileInfo(path).absoluteFilePath();projectName=p.name;history->setClean();modified=false;updateState();return true;
+}
+
+bool MainWindow::loadProjectFrom(const QString &path,QString &error) {
+    StudioProject p;if(!ProjectFile::load(path,p,error))return false;
+    previewRow=-1;pendingStart=-1;
+    subtitles=std::move(p.cues);tracks=std::move(p.tracks);nextCueId=p.nextCueId;nextTrackId=p.nextTrackId;
+    createdWith=p.appVersion;projectName=p.name;currentPath=QFileInfo(path).absoluteFilePath();
+    refreshTracks();trackSelector->setCurrentIndex(subtitleTrackIndex(tracks,p.selectedTrack));
+    auto *zoom=findChild<QComboBox*>("timelineZoom");
+    int index=zoom->findData(p.zoom);if(index<0){zoom->addItem(tr("%1 ms / px").arg(p.zoom),p.zoom);index=zoom->count()-1;}zoom->setCurrentIndex(index);
+    timeline->setZoom(p.zoom);findChild<QCheckBox*>("snapping")->setChecked(p.snapping);
+    findChild<QCheckBox*>("autoFollow")->setChecked(p.autoFollow);
+    applyVideoSource(p.videoPath,p.position);
+    history->clear();history->setClean();modified=false;refreshTable();return true;
+}
+
+bool MainWindow::importSrtFrom(const QString &path,bool replace,QString &error) {
+    QVector<SubtitleItem> loaded;if(!SrtFileHandler::load(path,loaded,error))return false;
+    if(quint64(loaded.size())>=9007199254740991ULL-nextCueId){error=tr("字幕 ID 已用盡。");return false;}
+    ensureCueIds();const auto track=trackSelector->currentData().toULongLong();
+    for(auto &cue:loaded){cue.id=nextCueId++;cue.trackId=track;}
+    if(loaded.isEmpty() && (!replace || subtitles.isEmpty()))return true;
+    const QVector<SubtitleItem> removed=replace?subtitles:QVector<SubtitleItem>();
+    executeEdit(replace?tr("替換 SRT 字幕"):tr("合併 SRT 字幕"),[this,loaded,replace] {
+        if(replace)subtitles.clear();
+        subtitles+=loaded;
+    },[this,removed,loaded,replace] {
+        if(replace)subtitles=removed;
+        else {QSet<quint64> ids;for(const auto &cue:loaded)ids.insert(cue.id);
+            subtitles.erase(std::remove_if(subtitles.begin(),subtitles.end(),[&ids](const SubtitleItem &cue){return ids.contains(cue.id);}),subtitles.end());}
+    });return true;
+}
+
+bool MainWindow::exportSrtTo(const QString &path,QString &error) const {
+    auto sorted=subtitles;QHash<quint64,int> rank;for(int i=0;i<tracks.size();++i)rank.insert(tracks[i].id,i);
+    std::stable_sort(sorted.begin(),sorted.end(),[&rank](const SubtitleItem &a,const SubtitleItem &b){
+        return std::make_tuple(a.startMs,rank.value(a.trackId),a.id)<std::make_tuple(b.startMs,rank.value(b.trackId),b.id);
+    });return SrtFileHandler::save(path,sorted,error);
+}
+
+void MainWindow::applyVideoSource(const QString &path,qint64 position) {
+    settingSource=true;
+    videoPath=path;restorePosition=path.isEmpty()?-1:position;previewRow=-1;pendingStart=-1;
+    lookup.rebuild(subtitles,tracks);activeRow=-1;
+    clickTimer->stop();player->stop();if(timeline)timeline->setMedia(false,QString());
+    player->setSource(!path.isEmpty() && QFileInfo::exists(path)?QUrl::fromLocalFile(path):QUrl());
+    settingSource=false;
+    if(!path.isEmpty() && !QFileInfo::exists(path))ui->mediaState->setText(tr("影片不存在，請重新連結：%1").arg(QFileInfo(path).fileName()));
+    restorePlaybackPosition();syncPosition(player->position());
+}
+
+void MainWindow::relinkVideo(const QString &path) {
+    const QString absolute=QFileInfo(path).absoluteFilePath();if(path.isEmpty() || absolute==videoPath)return;
+    const QString before=videoPath;const qint64 previous=restorePosition>=0?restorePosition:player->position();
+    executeEdit(tr("重新連結影片"),[this,absolute]{applyVideoSource(absolute);},[this,before,previous]{applyVideoSource(before,previous);});
+}
+
+void MainWindow::restorePlaybackPosition() {
+    if(settingSource || restorePosition<0 || !videoReady() || !player->isSeekable() || player->duration()<=0)return;
+    const qint64 position=qBound(qint64(0),restorePosition,player->duration());restorePosition=-1;seek(position);
 }

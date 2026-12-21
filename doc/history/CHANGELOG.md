@@ -1,5 +1,19 @@
 # SubtitleStudio 版本紀錄
 
+## v1.4.0-beta
+
+- 新增 UTF-8 JSON `.ssp` 專案格式（schema 1），包含字幕與軌道穩定 ID、順序、影片相對路徑、毫秒時間及操作設定；完整驗證後載入，QSaveFile 安全儲存。
+- 新增專案選單／快捷鍵、缺失影片提示與可復原重新連結；影片載入成功且可定位後才恢復位置。來源切換保留全部超界字幕。
+- 新增 QUndoStack／QUndoCommand，涵蓋字幕增刪、文字／時間／軌道、拖曳／裁邊、F1/F2、批次平移、軌道管理、SRT 合併／替換及重新連結。最多 200 筆，Undo/Redo 與已儲存狀態連動。
+- Ctrl+S／Ctrl+Shift+S 現在儲存／另存 `.ssp`。SRT 改由明確匯入／匯出入口；已有字幕可選合併或確認替換，匯出包含全部軌道並依開始時間、軌道順序、穩定 ID 排序，不改專案路徑或 Clean State。
+- 修正垂直裁邊及微小水平晃動造成吸附／clamp；真正拖曳後才啟動字幕邊緣捲動，放開／取消／失焦／媒體與縮放切換清理計時器。
+- 修正 refreshTable 覆蓋編輯軌道，新增／改名／排列保留所選 ID；刪除使用明確相鄰軌道，Undo 恢復歸屬與選取。
+- 共用時間驗證政策；載入保留超界字幕，文字／純跨軌編輯與 Undo 不破壞資料。時間修改不新增影片超界區段，平移非法時整批拒絕。
+- 保留原有七組測試，新增 project_tests、undo_tests 及 GUI／時間軸回歸；全新 CMake/Ninja Debug、qmake Release 建置成功，CTest 9/9 通過（最終 9.00 秒），Windows 原生三組 GUI 回歸通過；完整效能與環境見 TEST_REPORT.md。曾在開發中發現並修復歷史堆疊銷毀及文件切換舊索引問題，未將失敗版本發佈。
+- 已知限制：SRT 不承載專案 metadata；無自動儲存，200 筆以外歷史會淘汰。大量字幕提交／Undo 仍刷新表格，沒有即時效能保證。人工視覺與無 Qt 部署尚待驗收。
+- 影片輸出、剪輯、FFmpeg 輸出整合仍預留 v2.0.0-beta。
+
+
 版本對應：Week 1 為 SubtitleStudio V1.0，Week 2 為 SubtitleStudio V2.0；Week 2 後續修正為 SubtitleStudio V2.1。
 
 ## SubtitleStudio V2.1

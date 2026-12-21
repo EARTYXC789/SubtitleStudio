@@ -5,6 +5,9 @@
 #include "subtitleitem.hpp"
 #include <QVector>
 #include "subtitlelookup.hpp"
+#include <QUndoStack>
+#include <functional>
+#include "projectfile.hpp"
 class QMediaPlayer;
 class QTimer;
 class TimelineWidget;
@@ -26,6 +29,32 @@ public:
     ~MainWindow() override;
 
 private:
+    friend struct UndoChecks;
+    friend struct ProjectChecks;
+    QString projectName = QStringLiteral("未命名"), videoPath;
+    QString createdWith = QString::fromLatin1(StudioVersion::display);
+    qint64 restorePosition = -1;
+    bool settingSource = false;
+    StudioProject projectData() const;
+    bool saveProjectTo(const QString &path, QString &error);
+    bool loadProjectFrom(const QString &path, QString &error);
+    bool importSrtFrom(const QString &path, bool replace, QString &error);
+    bool exportSrtTo(const QString &path, QString &error) const;
+    void openProject();
+    void exportFile();
+    void applyVideoSource(const QString &path, qint64 position = 0);
+    void relinkVideo(const QString &path);
+    void restorePlaybackPosition();
+    QUndoStack *history = nullptr;
+    quint64 nextCueId = 1;
+    void ensureCueIds();
+    void executeEdit(const QString &label, std::function<void()> redo,
+                     std::function<void()> undo, bool refresh = true);
+    int cueRow(quint64 id) const;
+    void changeCues(const QString &label, const QVector<SubtitleItem> &before,
+                    const QVector<SubtitleItem> &after, bool refresh = true);
+    bool insertCue(SubtitleItem cue);
+    bool renameTrack(quint64 id, const QString &name);
     friend struct TrackChecks;
     QVector<SubtitleTrack> tracks{{1, QStringLiteral("S1")}};
     quint64 nextTrackId = 2;

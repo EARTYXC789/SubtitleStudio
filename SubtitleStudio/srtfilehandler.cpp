@@ -1,4 +1,5 @@
 #include "srtfilehandler.hpp"
+#include "subtitletimepolicy.hpp"
 #include <QFile>
 #include <QSaveFile>
 #include <QTextStream>
@@ -48,7 +49,7 @@ bool SrtFileHandler::load(const QString &path, QVector<SubtitleItem> &items, QSt
         if (valid) {
             const auto times = lines[i++].split(QStringLiteral("-->"));
             valid = times.size() == 2 && SubtitleItem::parseTime(times[0], item.startMs)
-                && SubtitleItem::parseTime(times[1], item.endMs) && item.endMs > item.startMs;
+                && SubtitleItem::parseTime(times[1], item.endMs) && SubtitleTimePolicy::valid(item.startMs,item.endMs);
         }
         QStringList text;
         while (valid && i < lines.size() && !lines[i].trimmed().isEmpty()) text.append(lines[i++]);
@@ -68,7 +69,7 @@ bool SrtFileHandler::save(const QString &path, const QVector<SubtitleItem> &item
 {
     error.clear();
     for (const auto &item : items) {
-        if (item.startMs < 0 || item.endMs <= item.startMs || item.endMs >= 3600000000000LL
+        if (!SubtitleTimePolicy::valid(item.startMs,item.endMs)
             || item.text.trimmed().isEmpty() || item.text.contains('\r')
             || item.text.split('\n').contains(QString()) ) {
             error = QStringLiteral("字幕時間或內容無效；內容不可為空或包含空白分隔行。"); return false;

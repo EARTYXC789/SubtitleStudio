@@ -17,8 +17,10 @@
 #include <QLabel>
 #include <QComboBox>
 #include <QTemporaryDir>
+#include <QFileDialog>
 #include <QDebug>
 #include <cstdlib>
+#include <cstdio>
 static void check(bool v,const char *why){if(!v){qCritical()<<why;std::exit(1);}}
 static bool waitFor(const std::function<bool()> &f){QElapsedTimer t;t.start();while(!f()&&t.elapsed()<8000){QApplication::processEvents();QThread::msleep(10);}return f();}
 struct TrackChecks {
@@ -90,6 +92,24 @@ static void run(){
  seed();w.subtitles[0].endMs=9000;w.refreshTable();check(w.subtitles[0].endMs==9000,"existing outside-media data preserved");
  w.modified=false;w.addSubtitle();check(w.subtitles.last().endMs<=8000,"new cue constrained to media");
  w.subtitles={{1,9000,10000,"outside",1}};w.refreshTable();w.seek(w.player->duration());w.modified=false;w.addSubtitle();check(w.subtitles.size()==1&&!w.modified,"no room add leaves document clean");
+ // v1.4: vertical trim gestures must not snap or clamp either endpoint.
+ seed();t->setDuration(200000);w.subtitles[0].startMs=(t->viewport()->width()-TimelineWidget::labelWidth-10)*10LL;
+ w.subtitles[0].endMs=w.subtitles[0].startMs+2000;w.refreshTable();r=t->cueRect(0);
+ const int stationaryScroll=t->horizontalScrollBar()->value();mouse(t,QEvent::MouseButtonPress,QPoint(r.left()+1,r.center().y()));
+ QElapsedTimer hold;hold.start();while(hold.elapsed()<120){QApplication::processEvents();QThread::msleep(5);}
+ check(!t->edgeTimer->isActive()&&!t->moved&&t->horizontalScrollBar()->value()==stationaryScroll,"long press near viewport edge does not scroll");t->cancelDrag();
+ for(int jitter:{0,2,-2}) for(bool left:{true,false}) {
+    seed();t->setSnapping(true);w.subtitles[0].startMs=1030;w.subtitles[0].endMs=3030;w.refreshTable();
+    r=t->cueRect(0);QPoint edge(left?r.left()+1:r.right()-1,r.center().y());
+    mouse(t,QEvent::MouseButtonPress,edge);
+    check(!t->edgeTimer->isActive(),"cue press does not start edge timer");
+    t->edgeScroll();check(!t->moved,"stationary tick cannot initiate drag");
+    mouse(t,QEvent::MouseMove,edge+QPoint(jitter,34));
+    mouse(t,QEvent::MouseButtonRelease,edge+QPoint(jitter,34));
+    check(w.subtitles[0].startMs==1030&&w.subtitles[0].endMs==3030,"vertical trim preserves exact endpoints");
+ }
+ seed();table->selectRow(0);w.trackSelector->setCurrentIndex(1);w.moveTrack(second,-1);
+ check(w.trackSelector->currentData().toULongLong()==second,"refresh preserves explicit editing track");w.moveTrack(second,1);
  // v1.3.1 interaction regressions.
  for(int jitter:{0,2,-2}) {
     seed();t->setSnapping(true);w.subtitles[0].startMs=1030;w.subtitles[0].endMs=3030;w.refreshTable();
@@ -111,7 +131,7 @@ static void run(){
     seed();r=t->cueRect(0);mouse(t,QEvent::MouseButtonPress,r.center());mouse(t,QEvent::MouseMove,r.center()+QPoint(20,0));
     if(cleanup==0){QFocusEvent e(QEvent::FocusOut);QApplication::sendEvent(t,&e);}
     else if(cleanup==1)t->setMedia(false,QString());else t->setZoom(20);
-    check(!t->isInteracting()&&!w.modified&&w.subtitles[0].startMs==1000,"focus media zoom cancel proposal");t->setMedia(true,"fixture");
+    check(!t->isInteracting()&&!t->edgeTimer->isActive()&&!w.modified&&w.subtitles[0].startMs==1000,"focus media zoom cancel proposal and timer");t->setMedia(true,"fixture");
  }
  seed();w.subtitles[1]=w.subtitles[0];w.refreshTable();table->selectRow(0);table->setCurrentCell(0,3);r=t->cueRect(0);
  check(t->hitCue(r.center())==0,"selected overlapping cue receives edit");
@@ -120,7 +140,7 @@ static void run(){
     check(w.subtitles.size()==3&&w.subtitles.last().startMs==pos&&w.subtitles.last().endMs==qMin(pos+2000,8000LL)&&w.subtitles.last().trackId==second&&w.modified,"add at playhead on chosen track");
     check(w.subtitles[0].startMs==1000&&w.subtitles[1].endMs==6000,"add retains existing cues");
  }
- seed();table->selectRow(0);w.addTrack();check(w.findChild<QComboBox*>("trackSelector")->currentData().toULongLong()==w.tracks.last().id,"new track remains selected");w.tracks.resize(2);w.refreshTracks();
+ seed();table->selectRow(0);w.addTrack();check(w.findChild<QComboBox*>("trackSelector")->currentData().toULongLong()==1,"adding track preserves current editing track");w.tracks.resize(2);w.refreshTracks();
  seed();w.subtitles[1].startMs=1500;w.subtitles[1].endMs=2500;w.refreshTable();
  table->item(0,3)->setText("top edited");w.syncPosition(2000);
  check(w.findChild<QLabel*>("currentSubtitle")->text()=="top edited","cell edit preserves track priority in rebuilt lookup");
@@ -134,15 +154,22 @@ static void run(){
  QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"delete confirmation");box->button(QMessageBox::Yes)->click();});
  w.findChild<QPushButton*>("deleteTrackButton")->click();check(w.tracks.size()==1&&w.subtitles.size()==3,"track deletion retains cues");for(const auto &cue:w.subtitles)check(cue.trackId==1,"deleted track cues reassigned");
  check(!w.deleteTrack(1),"last track retained");
- // SRT metadata warning can cancel without changing dirty state or writing.
- w.addTrack();w.currentPath=QStringLiteral(TEST_DATA_DIR "/do-not-write.srt");w.modified=true;
+ // SRT export stays independent of project identity and clean state.
+ w.addTrack();QTemporaryDir exported;QString exportError;
+ w.currentPath=exported.filePath("project.ssp");w.modified=true;
+ const QString projectPath=w.currentPath;const int historyIndex=w.history->index();
  QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"SRT metadata warning");box->button(QMessageBox::Cancel)->click();});
- check(!w.saveFile()&&w.modified,"cancel SRT metadata warning preserves dirty");
- QTemporaryDir exported;w.currentPath=exported.filePath("export.srt");
- QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"SRT metadata confirmation");box->button(QMessageBox::Save)->click();});
- check(w.saveFile()&&!w.modified,"confirmed SRT export saves safely");
- QVector<SubtitleItem> exportRead;QString exportError;
- check(SrtFileHandler::load(w.currentPath,exportRead,exportError)&&exportRead.size()==w.subtitles.size(),"UI export retains all rows");
+ w.exportFile();check(w.modified&&w.currentPath==projectPath&&w.history->index()==historyIndex,"cancel export warning preserves document");
+ QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+ const QString uiExport=exported.filePath("ui-export.srt");
+ QTimer::singleShot(10,&w,[&w,uiExport]{
+    auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"SRT metadata confirmation");box->button(QMessageBox::Save)->click();
+    QTimer::singleShot(20,&w,[uiExport]{auto *dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());check(dialog,"SRT save dialog");dialog->selectFile(uiExport);QMetaObject::invokeMethod(dialog,"accept");});
+ });
+ w.exportFile();check(QFileInfo::exists(uiExport)&&w.modified&&w.currentPath==projectPath,"confirmed UI SRT export preserves project dirty state");
+ check(w.exportSrtTo(exported.filePath("export.srt"),exportError)&&w.modified&&w.currentPath==projectPath&&w.history->index()==historyIndex,"SRT export preserves project and dirty state");
+ QVector<SubtitleItem> exportRead;
+ check(SrtFileHandler::load(exported.filePath("export.srt"),exportRead,exportError)&&exportRead.size()==w.subtitles.size(),"UI export retains all rows");
  w.modified=false;w.currentPath.clear();w.tracks.resize(1);w.refreshTracks();
  QTemporaryDir dir;QString error;QVector<SubtitleItem> loaded;
  check(SrtFileHandler::save(dir.filePath("tracks.srt"),cues,error)&&SrtFileHandler::load(dir.filePath("tracks.srt"),loaded,error)&&loaded.size()==cues.size(),"SRT retains every cue");
@@ -170,4 +197,4 @@ static void run(){
  w.modified=false;
 }
 };
-int main(int argc,char **argv){QApplication app(argc,argv);TrackChecks::run();}
+int main(int argc,char **argv){QApplication app(argc,argv);qInstallMessageHandler([](QtMsgType,const QMessageLogContext &,const QString &message){std::fprintf(stderr,"%s\n",message.toUtf8().constData());});TrackChecks::run();}
