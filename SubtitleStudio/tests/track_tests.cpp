@@ -183,7 +183,7 @@ static void run(){
  check(w.findChild<QLabel*>("currentSubtitle")->text()=="anchor","window preview follows track reorder");
  check(w.moveTrack(second,1),"restore priority");
  w.subtitles={{1,1000,3000,"bottom",second},
-              {2,1000,3000,"Top subtitle with several words\nSecond line",1}};
+              {2,1000,3000,"Top subtitle 中文 日本語 with several words\nSecond line",1}};
  w.refreshTable();
  auto *video=w.findChild<QVideoWidget*>("videoWidget");
  auto *overflow=w.findChild<QLabel*>("previewOverflow");
@@ -197,6 +197,12 @@ static void run(){
     check(upper&&lower&&!upper->isHidden()&&!lower->isHidden(),"both preview labels fit");
     check(fit.contains(upper->geometry())&&fit.contains(lower->geometry())
           &&upper->geometry().bottom()<lower->geometry().top(),"Fit bounds and track order");
+    check(lower->width()<upper->width() && lower->width() <= fit.width()*9/10
+          && upper->width() <= fit.width()*9/10, "individual text widths and Fit 90 percent cap");
+    check(lower->width()<=lower->fontMetrics().horizontalAdvance(lower->text())+22,
+          "short caption frame follows text plus padding");
+    check(qAbs(lower->geometry().center().x()-fit.center().x())<=1
+          &&qAbs(upper->geometry().center().x()-fit.center().x())<=1,"captions centered independently");
     check(upper->height()>upper->fontMetrics().height()&&upper->font().pixelSize()>=10,
           "multiline text and minimum size retained");
  };
@@ -209,6 +215,14 @@ static void run(){
  check(!w.previewLabels.value(w.subtitles[1].id)->isHidden()
        &&w.previewLabels.value(w.subtitles[0].id)->isHidden()&&!overflow->isHidden(),
        "oversized lower track is hidden with an overflow notice");
+ w.subtitles[0].text="short";
+ w.subtitles[1].text=QString("Line\n").repeated(500)+"Last";
+ w.refreshTable();w.syncPosition(2000);
+ check(w.previewLabels.value(w.subtitles[1].id)->isHidden()
+       &&!w.previewLabels.value(w.subtitles[0].id)->isHidden()&&!overflow->isHidden(),
+       "oversized upper track does not block short lower caption");
+ w.subtitles[1].text=QString::fromUtf8("長字幕 English 日本語 ").repeated(10);
+ w.refreshTable();checkOverlay();
  w.subtitles={{1,1000,2000,"first",1},{2,2000,3000,"later",1}};
  w.refreshTable();w.syncPosition(1500);
  QPointer<QLabel> reusable=w.previewLabels.value(w.subtitles[0].id);

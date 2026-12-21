@@ -1,4 +1,4 @@
-# Subtitle Studio — v1.5.2-beta
+# Subtitle Studio — v1.5.3-beta
 
 Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接編輯的多軌時間軸、影片播放、SRT 交換、多字幕同步及全螢幕預覽。
 
@@ -21,3 +21,11 @@ Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接�
 - [GUI 截圖](doc/images/gui-remake.png)
 - [歷史開發文件](doc/archive)
 - [本次清理紀錄](doc/history/CLEANUP.md)
+
+## v1.5.3-beta
+
+字幕外框依文字與內距獨立量測，最大為 Fit 影片寬度 90%，最低字型 10 logical pixels。略過無法容納的字幕後繼續排列，保留溢出提示。無有效影片時禁止剪下，保留複製及文字編輯器原生操作。一般及全螢幕共用排列邏輯；schema 1 與 SRT 不變。
+
+未來版本待處理：影片搬移後自動搜尋及立即重新連結；不同路徑重新連結時保留播放位置。
+
+本版僅靜態檢查，未建置或執行測試。

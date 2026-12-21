@@ -15,6 +15,8 @@
 #include <QClipboard>
 #include <QMimeData>
 #include <QToolButton>
+#include <QTableWidget>
+#include <QLineEdit>
 #include <cstdlib>
 static void check(bool ok,const char *why) { if(!ok) { qCritical()<<why; std::exit(1); } }
 static bool waitFor(const std::function<bool()> &f) { QElapsedTimer t;t.start();while(!f()&&t.elapsed()<8000){QApplication::processEvents();QThread::msleep(10);}return f(); }
@@ -58,6 +60,33 @@ static void run() {
  check(w.subtitles.isEmpty()&&w.nextCueId==nextId&&w.history->index()==editIndex
        &&w.history->count()==editCount&&!w.modified,"no-media operations preserve allocator and history");
  for(auto name:{"actionOpen","actionImport","actionSave"})check(w.findChild<QAction*>(name)->isEnabled(),"independent operations retained");
+ auto *table=w.findChild<QTableWidget*>("subtitleTable");
+ w.subtitles={{1,0,500,"offline copy",1}};
+ w.refreshTable();table->selectRow(0);w.updateState();
+ auto *cut=w.findChild<QAction*>("actionCutCues");
+ check(!cut->isEnabled()&&w.findChild<QAction*>("actionCopyCues")->isEnabled(),"offline copy allowed, cut disabled");
+ w.copySubtitles(false);
+ check(QApplication::clipboard()->text()=="offline copy","offline pure copy");
+ const auto offlineId=w.subtitles[0].id;const auto offlineNext=w.nextCueId;
+ const auto offlineIndex=w.history->index();const auto offlineCount=w.history->count();
+ const bool offlineDirty=w.modified;
+ cut->trigger();w.copySubtitles(true);
+ check(w.subtitles.size()==1&&w.subtitles[0].id==offlineId&&w.nextCueId==offlineNext
+       &&w.history->index()==offlineIndex&&w.history->count()==offlineCount&&w.modified==offlineDirty,
+       "offline cut preserves IDs history and dirty state");
+ QLineEdit native(&w);native.setText("native cut");native.selectAll();
+ QKeyEvent overrideCut(QEvent::ShortcutOverride,Qt::Key_X,Qt::ControlModifier);
+ QApplication::sendEvent(&native,&overrideCut);
+ QKeyEvent nativeCut(QEvent::KeyPress,Qt::Key_X,Qt::ControlModifier);
+ QApplication::sendEvent(&native,&nativeCut);
+ check(overrideCut.isAccepted()&&native.text().isEmpty()&&w.subtitles.size()==1
+       &&w.history->index()==offlineIndex,"native Ctrl X leaves document intact");
+ w.subtitles.clear();w.nextCueId=nextId;w.refreshTable();
+ QApplication::clipboard()->setMimeData(new QMimeData);
+ auto *restoreMime=new QMimeData;
+ restoreMime->setData("application/x-subtitlestudio-cues+json",
+    R"({"version":1,"cues":[{"start":0,"end":500,"lane":0,"text":"one"},{"start":100,"end":700,"lane":1,"text":"two"}]})");
+ QApplication::clipboard()->setMimeData(restoreMime);
  auto fixture=QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4"));
  w.player->setSource(fixture);
  check(!add->isEnabled(),"loading disabled");
@@ -70,7 +99,13 @@ static void run() {
  w.pasteSubtitles(0,1);
  check(w.subtitles.size()==2&&w.subtitles[0].id==nextId&&w.subtitles[1].id==nextId+1
        &&w.history->index()==editIndex+1,"successful batch allocates both IDs in one command");
- w.history->undo();
+ w.history->setClean();table->selectRow(0);w.updateState();
+ check(cut->isEnabled(),"valid media restores cut");
+ const auto cutId=w.subtitles[0].id;const auto allocator=w.nextCueId;
+ w.copySubtitles(true);check(w.subtitles.size()==1&&w.modified,"cut deletes after verified clipboard write");
+ w.history->undo();check(w.subtitles.size()==2&&w.subtitles[0].id==cutId&&!w.modified,"cut undo restores ID and clean state");
+ w.history->redo();check(w.subtitles.size()==1&&w.modified&&w.nextCueId==allocator,"cut redo preserves allocator");
+ w.history->undo();w.history->undo();
  w.player->play();check(waitFor([&]{return w.player->position()>100;}),"playing");
  w.player->pause();check(add->isEnabled(),"paused enabled");
  auto *tl=w.timeline;tl->setZoom(10);tl->setDuration(100000);tl->setPosition(0);

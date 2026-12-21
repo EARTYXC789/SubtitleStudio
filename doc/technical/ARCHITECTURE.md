@@ -1,4 +1,4 @@
-# 架構與資料流 — v1.5.2-beta
+# 架構與資料流 — v1.5.3-beta
 
 MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<SubtitleTrack>`、穩定 ID 配置器、專案路徑與影片來源。表格、時間軸、預覽和查找索引皆由此模型更新；表格不開啟排序。`StudioProject` 是儲存／載入邊界的值物件，不是第二份持續同步的編輯模型。
 
@@ -63,3 +63,11 @@ ProjectFile 與 GUI 共用 subtitleTrackNameValid；schema 1 解碼／保存明�
 TimelineWidget 滾輪以 rawTimeAt 記住錨點，再調整比例及水平位置；整數毫秒倍率採等比變動並保證小倍率至少變動 1。updateRanges 保留整數捲軸安全下限並發出 zoomChanged，控制項以 SignalBlocker 回填。選單、專案還原及滾輪共用 setZoom；舊 schema 的大倍率繼續接受。水平手動捲動仍停用 Auto Follow，縮放本身不變更此選項。
 
 本版僅靜態檢查宣告／定義、訊號連線、來源清單與生命週期；沒有執行建置或測試。
+
+## v1.5.3-beta
+
+字幕外框依文字與內距獨立量測，最大為 Fit 影片寬度 90%，最低字型 10 logical pixels。略過無法容納的字幕後繼續排列，保留溢出提示。無有效影片時禁止剪下，保留複製及文字編輯器原生操作。一般及全螢幕共用排列邏輯；schema 1 與 SRT 不變。
+
+未來版本待處理：影片搬移後自動搜尋及立即重新連結；不同路徑重新連結時保留播放位置。
+
+本版僅靜態檢查，未建置或執行測試。

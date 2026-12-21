@@ -242,7 +242,7 @@ void MainWindow::updateState()
     ui->actionRemoveCue->setEnabled(selected);ui->removeCueButton->setEnabled(selected);
     if(auto *edit=findChild<QAction*>("actionEditCue"))edit->setEnabled(ui->subtitleTable->currentRow()>=0 && !subtitles.isEmpty());
     ui->actionShift->setEnabled(!subtitles.isEmpty());ui->shiftButton->setEnabled(!subtitles.isEmpty());
-    for(const auto &entry:QVector<QPair<QString,bool>>{{"actionCopyCues",selected},{"actionCutCues",selected},
+    for(const auto &entry:QVector<QPair<QString,bool>>{{"actionCopyCues",selected},{"actionCutCues",selected && videoReady()},
             {"actionPasteCues",canPasteSubtitles(player->position(),trackSelector?trackSelector->currentData().toULongLong():0)},{"actionSplitCue",videoReady() && ui->subtitleTable->currentRow()>=0
                 && ui->subtitleTable->currentRow()<subtitles.size()
                 && player->position()>subtitles.value(ui->subtitleTable->currentRow()).startMs
@@ -781,23 +781,23 @@ void MainWindow::positionSubtitle()
     const QRect area=AspectRatioWidget::fitRect(QRect(video->mapToGlobal(QPoint()),video->size()),video->videoSink()->videoSize());
     constexpr int minFont = 10; // Logical pixels, including on high-DPI displays.
     constexpr int gap = 6;
-    const int width = area.width() - area.width()/10;
+    const int width = area.width()*9/10;
     const int textWidth = width - 2*SubtitlePreviewLabel::horizontalPadding;
     const int budget = area.height();
     const int preferredFont = qBound(minFont, budget/16, 24);
     QFont font = this->font();
-    struct CaptionSize { int height; int flags; };
+    struct CaptionSize { quint64 id; int width; int height; int flags; };
     QVector<CaptionSize> sizes;
-    // Find the longest fully readable prefix at the minimum size, then enlarge it
-    // uniformly when the actual Fit rectangle has room.
-    auto fit = [&](int pixels, qsizetype count, QVector<CaptionSize> &result) {
+    // Select readable captions in track order, skipping those that cannot fit.
+    auto fit = [&](int pixels, const QVector<quint64> &ids, QVector<CaptionSize> &result) {
         font.setPixelSize(pixels);
         const QFontMetrics metrics(font, video);
         result.clear();
         int height = 0;
         if (textWidth <= 0 || budget <= 0) return height;
-        for (qsizetype i=0; i<count; ++i) {
-            const auto *label = previewLabels.value(visiblePreviewIds[i]);
+        for (auto id : ids) {
+            const auto *label = previewLabels.value(id);
+            if (!label) continue;
             const QRect textRect(0, 0, textWidth, budget);
             int flags = Qt::AlignCenter | Qt::TextWordWrap;
             QRect bounds = metrics.boundingRect(textRect, flags, label->text());
@@ -805,19 +805,24 @@ void MainWindow::positionSubtitle()
                 flags = Qt::AlignCenter | Qt::TextWrapAnywhere;
                 bounds = metrics.boundingRect(textRect, flags, label->text());
             }
+            // Measure again using the exact inner rectangle used by paintEvent.
+            const int innerWidth = qBound(1, bounds.width(), textWidth);
+            bounds = metrics.boundingRect(QRect(0, 0, innerWidth, budget), flags, label->text());
             const int space = result.isEmpty() ? 0 : gap;
             const qint64 needed = qint64(bounds.height()) + 2*SubtitlePreviewLabel::verticalPadding;
-            if (bounds.width() > textWidth || needed > budget-height-space) break;
-            result.append(CaptionSize{int(needed), flags});
+            if (bounds.width() > innerWidth || needed > budget-height-space) continue;
+            result.append(CaptionSize{id, innerWidth+2*SubtitlePreviewLabel::horizontalPadding, int(needed), flags});
             height += space + int(needed);
         }
         return height;
     };
-    int used = fit(minFont, visiblePreviewIds.size(), sizes);
+    int used = fit(minFont, visiblePreviewIds, sizes);
+    QVector<quint64> selectedIds;
+    for (const auto &size : sizes) selectedIds.append(size.id);
     int pixels = minFont;
     QVector<CaptionSize> larger;
     for (int candidate = preferredFont; candidate > minFont && !sizes.isEmpty(); --candidate) {
-        const int height = fit(candidate, sizes.size(), larger);
+        const int height = fit(candidate, selectedIds, larger);
         if (larger.size() == sizes.size()) {
             sizes.swap(larger);
             used = height;
@@ -827,16 +832,17 @@ void MainWindow::positionSubtitle()
     }
     font.setPixelSize(pixels);
     int y = area.top() + budget - used - qMin(10, budget-used);
-    for (qsizetype i=0; i<visiblePreviewIds.size(); ++i) {
-        auto *label = static_cast<SubtitlePreviewLabel*>(previewLabels.value(visiblePreviewIds[i]));
-        if (i >= sizes.size()) {
-            label->hide();
-            continue;
-        }
-        label->textFlags = sizes[i].flags;
+    QSet<quint64> displayed;
+    for (const auto &size : sizes) displayed.insert(size.id);
+    for (auto id : visiblePreviewIds)
+        if (!displayed.contains(id))
+            if (auto *label = previewLabels.value(id)) label->hide();
+    for (const auto &size : sizes) {
+        auto *label = static_cast<SubtitlePreviewLabel*>(previewLabels.value(size.id));
+        label->textFlags = size.flags;
         if (label->font() != font) label->setFont(font);
-        label->setGeometry(area.x()+(area.width()-width)/2, y, width, sizes[i].height);
-        y += sizes[i].height+gap;
+        label->setGeometry(area.x()+(area.width()-size.width)/2, y, size.width, size.height);
+        y += size.height+gap;
         label->show();
     }
     previewOverflow->setVisible(sizes.size() < visiblePreviewIds.size());
@@ -1343,6 +1349,7 @@ void MainWindow::addSubtitleAt(qint64 time,quint64 track) {
 }
 
 void MainWindow::copySubtitles(bool cut) {
+    if (cut && !videoReady()) return;
     auto rows=ui->subtitleTable->selectionModel()->selectedRows();
     if(rows.isEmpty())return;
     std::sort(rows.begin(),rows.end(),[](const QModelIndex &a,const QModelIndex &b){return a.row()<b.row();});
