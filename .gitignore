@@ -9,3 +9,22 @@
 /SubtitleStudio/SubtitleStudio_resource.rc
 /SubtitleStudio/ui_mainwindow.h
 *.user
+# Reproducible build output and local IDE state
+build*/
+debug/
+release/
+.qtcreator/
+.qtc_clangd/
+.qmake.stash
+*.user
+Makefile
+Makefile.*
+CMakeCache.txt
+CMakeFiles/
+*.obj
+*.o
+*.exe
+moc_*.cpp
+moc_predefs.h
+ui_mainwindow.h
+SubtitleStudio_resource.rc
