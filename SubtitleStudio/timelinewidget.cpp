@@ -65,11 +65,11 @@ QRect TimelineWidget::cueRect(int row) const {
 }
 void TimelineWidget::resizeEvent(QResizeEvent *e) { QAbstractScrollArea::resizeEvent(e); updateRanges(); }
 void TimelineWidget::paintEvent(QPaintEvent *event) {
-    QPainter p(viewport()); p.fillRect(viewport()->rect(), QColor("#f7f9fc"));
+    QPainter p(viewport()); p.fillRect(viewport()->rect(), QColor("#1b222d"));
     const qint64 offset = horizontalScrollBar()->value();
     qint64 tick = 1000;
     while (tick / scale < 130) tick *= 2;
-    p.setPen(QColor("#46566c"));
+    p.setPen(QColor("#b6c6db"));
     const qint64 first = offset * scale / tick * tick;
     for (qint64 t = first; t / scale - offset < viewport()->width(); t += tick) {
         int x = int(t / scale - offset);
@@ -85,14 +85,14 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
     for (int i : visibleRows) {
         QRect r = cueRect(i);
         if (!event->region().intersects(r)) continue;
-        p.setPen(QPen(QColor("#2875d4"), selected.contains(i) ? 3 : 1));
-        p.setBrush(selected.contains(i) ? QColor("#dceaff") : QColor("#ffffff"));
+        p.setPen(QPen(QColor("#60a5fa"), selected.contains(i) ? 3 : 1));
+        p.setBrush(selected.contains(i) ? QColor("#344f73") : QColor("#26364a"));
         p.drawRect(r.adjusted(1, 1, -1, -1));
-        p.setPen(QColor("#24334a"));
+        p.setPen(QColor("#e1e8f0"));
         p.drawText(r.adjusted(5, 0, -5, 0), Qt::AlignVCenter, fontMetrics().elidedText((*items)[i].text.simplified(), Qt::ElideRight, qMax(0, r.width() - 10)));
     }
     qint64 x = position / scale - offset;
-    if (x >= 0 && x < viewport()->width()) { p.setPen(QPen(QColor("#e64545"), 2)); p.drawLine(int(x), 0, int(x), viewport()->height()); }
+    if (x >= 0 && x < viewport()->width()) { p.setPen(QPen(QColor("#ef6464"), 2)); p.drawLine(int(x), 0, int(x), viewport()->height()); }
 }
 void TimelineWidget::mousePressEvent(QMouseEvent *e) {
     if (e->button() != Qt::LeftButton) return;

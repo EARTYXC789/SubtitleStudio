@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 1.0.0 LANGUAGES CXX)
+project(SubtitleStudio VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -44,6 +44,7 @@ else()
     endif()
 endif()
 
+target_include_directories(SubtitleStudio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(SubtitleStudio PRIVATE
     Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Multimedia Qt${QT_VERSION_MAJOR}::MultimediaWidgets
 
@@ -108,4 +109,12 @@ if(BUILD_TESTING)
     target_link_libraries(week4_tests PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Multimedia Qt${QT_VERSION_MAJOR}::MultimediaWidgets)
     add_test(NAME week4_tests COMMAND week4_tests -platform offscreen)
     set_tests_properties(week4_tests PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(gui_layout_tests tests/gui_layout_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui
+        aspectratiowidget.h timelinewidget.cpp timelinewidget.h subtitleitem.cpp srtfilehandler.cpp)
+    target_include_directories(gui_layout_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(gui_layout_tests PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Multimedia Qt${QT_VERSION_MAJOR}::MultimediaWidgets)
+    add_test(NAME gui_layout_tests COMMAND gui_layout_tests -platform offscreen)
 endif()

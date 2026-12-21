@@ -1,11 +1,13 @@
 #include <QMediaPlayer>
+#include <QApplication>
+#include <QPalette>
 #include <QTimer>
 #include <QLineEdit>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QPainter>
 #include "mainwindow.h"
-#include "ui_mainwindow.h"
+#include <ui_mainwindow.h>
 #include "srtfilehandler.hpp"
 #include <QCloseEvent>
 #include <QFileDialog>
@@ -38,14 +40,41 @@ protected:
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow)
 {
+    qApp->setStyle(QStringLiteral("Fusion"));
+    QPalette dark;
+    dark.setColor(QPalette::Window, QColor("#202733"));
+    dark.setColor(QPalette::WindowText, QColor("#e1e8f0"));
+    dark.setColor(QPalette::Base, QColor("#1b222d"));
+    dark.setColor(QPalette::AlternateBase, QColor("#263244"));
+    dark.setColor(QPalette::Text, QColor("#e1e8f0"));
+    dark.setColor(QPalette::Button, QColor("#303a49"));
+    dark.setColor(QPalette::ButtonText, QColor("#e1e8f0"));
+    dark.setColor(QPalette::Highlight, QColor("#315f9c"));
+    dark.setColor(QPalette::HighlightedText, Qt::white);
+    dark.setColor(QPalette::ToolTipBase, QColor("#303a49"));
+    dark.setColor(QPalette::ToolTipText, QColor("#edf1f7"));
+    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+        dark.setColor(QPalette::Disabled, role, QColor("#8390a3"));
+    qApp->setPalette(dark);
     ui->setupUi(this);
-    // 沿用淺色介面並補齊輸入框、對話框色彩，避免系統深色背景搭配深色文字。
+    ui->previewAspectContainer->setContent(ui->videoSurface);
+    ui->editorSplitter->setStretchFactor(0, 3);
+    ui->editorSplitter->setStretchFactor(1, 2);
+    ui->editorSplitter->setSizes({600, 400});
+    // Keep dialogs, editors and native-style controls consistent with the dark panels.
     setStyleSheet(styleSheet() + QStringLiteral(
-        "QDialog, QMessageBox { background:#edf1f6; color:#24334a; }"
-        "QDialog QLabel { color:#24334a; background:transparent; }"
-        "QLineEdit, QTextEdit, QPlainTextEdit { background:#ffffff; color:#172b45;"
-        " selection-background-color:#275cc2; selection-color:#ffffff; border:1px solid #8ba4c5; }"
-        "QTableWidget { color:#24334a; selection-background-color:#275cc2; selection-color:#ffffff; }"));
+        "QDialog, QMessageBox { background:#202733; color:#e1e8f0; }"
+        "QDialog QLabel { color:#e1e8f0; background:transparent; }"
+        "QLineEdit, QTextEdit, QPlainTextEdit, QComboBox { background:#263244; color:#e1e8f0;"
+        " selection-background-color:#315f9c; selection-color:#ffffff; border:1px solid #46556a; }"
+        "QTableWidget { color:#e1e8f0; selection-background-color:#315f9c; selection-color:#ffffff; }"
+        "QToolBar { background:#202733; border-bottom:1px solid #394657; spacing:4px; }"
+        "QToolButton { color:#e1e8f0; padding:5px; border-radius:4px; }"
+        "QToolButton:hover { background:#34465e; }"
+        "QPushButton:disabled { color:#8390a3; background:#252d39; border-color:#394657; }"
+        "QSplitter::handle { background:#394657; }"
+        "QSplitter::handle:hover { background:#60a5fa; }"
+        "QToolTip { color:#edf1f7; background:#303a49; border:1px solid #46556a; }"));
     setupPlayer();
     installEventFilter(this);
 
@@ -86,9 +115,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     ui->subtitleTable->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     ui->subtitleTable->setSortingEnabled(false);
     ui->subtitleTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    ui->subtitleTable->setColumnWidth(0, 60);
-    ui->subtitleTable->setColumnWidth(1, 155);
-    ui->subtitleTable->setColumnWidth(2, 155);
+    ui->subtitleTable->setColumnWidth(0, 40);
+    ui->subtitleTable->setColumnWidth(1, 120);
+    ui->subtitleTable->setColumnWidth(2, 120);
     connect(ui->subtitleTable, &QTableWidget::cellChanged, this, &MainWindow::editCell);
     connect(ui->subtitleTable->itemDelegate(), &QAbstractItemDelegate::closeEditor, this, [this] {
         // 等待編輯器關閉後恢復高亮；暫停播放時也會更新。
@@ -307,9 +336,10 @@ void MainWindow::setupPlayer()
 #endif
     auto *stop = new QPushButton(tr("停止"), this);
     stop->setObjectName("stopButton");
-    ui->transportLayout->insertWidget(1, stop);
-    ui->transportLayout->addWidget(new QLabel(tr("音量"), this));
-    ui->transportLayout->addWidget(volume);
+    ui->playbackButtonsLayout->insertWidget(1, stop);
+    ui->playbackButtonsLayout->addStretch();
+    ui->playbackButtonsLayout->addWidget(new QLabel(tr("音量"), this));
+    ui->playbackButtonsLayout->addWidget(volume);
     ui->previewHeading->setText(tr("影片預覽"));
     ui->mediaState->setText(tr("尚未開啟影片"));
     ui->playPauseButton->setEnabled(false); stop->setEnabled(false);
@@ -422,7 +452,7 @@ void MainWindow::syncPosition(qint64 position)
         for (int c = 0; c < 4; ++c) if (auto *cell = ui->subtitleTable->item(r, c)) cell->setBackground(brush);
     };
     paintRow(activeRow, QBrush());
-    paintRow(row, QBrush(QColor("#cfe2ff")));
+    paintRow(row, QBrush(QColor("#304b70")));
     activeRow = row;
     // 使用底色而非改變選取列，保留使用者的編輯與多列刪除選取；不產生點擊訊號。
     if (row >= 0 && !(QApplication::focusWidget() && ui->subtitleTable->isAncestorOf(QApplication::focusWidget()) && QApplication::focusWidget() != ui->subtitleTable))

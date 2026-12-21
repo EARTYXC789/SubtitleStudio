@@ -58,8 +58,8 @@ struct Week2Checks {
         auto *editor = table->findChild<QLineEdit*>();
         check(editor, "inline editor exists");
         w.activateWindow(); editor->setFocus(); QApplication::processEvents();
-        check(editor->palette().color(QPalette::Base).lightness() > 220
-            && editor->palette().color(QPalette::Text).lightness() < 100, "dark system input contrast");
+        check(editor->palette().color(QPalette::Base).lightness() < 100
+            && editor->palette().color(QPalette::Text).lightness() > 180, "dark system input contrast");
         editor->setText("cursor test"); editor->setCursorPosition(3);
         w.syncPosition(6500);
         check(editor->cursorPosition() == 3 && table->currentRow() == 1 && editor->hasFocus(), "playback preserves edit cursor and focus");
@@ -108,9 +108,9 @@ struct Week2Checks {
             QTimer::singleShot(100, &w, [&, cancel] {
                 auto *box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
                 check(box, "expected modal message");
-                check(box->palette().color(QPalette::Window).lightness() > 220, "dark system dialog background");
+                check(box->palette().color(QPalette::Window).lightness() < 100, "dark system dialog background");
                 for (auto *text : box->findChildren<QLabel*>())
-                    check(text->palette().color(QPalette::WindowText).lightness() < 100, "dark system dialog text");
+                    check(text->palette().color(QPalette::WindowText).lightness() > 180, "dark system dialog text");
                 if (!capture.isEmpty()) box->grab().save(capture + (cancel ? ".unsaved.png" : ".warning.png"));
                 box->done(cancel ? QMessageBox::Cancel : QMessageBox::Ok);
             });

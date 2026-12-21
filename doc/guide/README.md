@@ -1,4 +1,4 @@
-# Subtitle Studio v1.0.0-beta
+# Subtitle Studio v1.1.0-beta
 
 Qt / C++17 大學期末專題字幕編輯器，Week 4 整合 beta 版。人工驗收仍有待完成項目，詳見 TEST_REPORT.md。保留 Qt Designer、CMake 與 qmake 專案。
 
