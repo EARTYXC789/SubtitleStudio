@@ -11,3 +11,11 @@ Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接�
 - [更新紀錄](doc/history/CHANGELOG.md)
 
 本版依開發限制未執行建置、測試或啟動應用程式，僅做靜態檢查。影片輸出、剪輯及 FFmpeg 輸出整合預留至 v2.0.0-beta，本版不包含自動儲存。
+
+## 專題文件與歷史紀錄
+
+- [專題企畫書](doc/project/12組專題企畫書.pdf)
+- [期末專題](doc/project/12組期末專題.pdf)
+- [GUI 截圖](doc/images/gui-remake.png)
+- [歷史開發文件](doc/archive)
+- [本次清理紀錄](doc/history/CLEANUP.md)

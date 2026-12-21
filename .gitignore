@@ -1,29 +1,33 @@
-# Local build and Qt Creator outputs
-/SubtitleStudio/build*/
-/SubtitleStudio/debug/
-/SubtitleStudio/release/
-/SubtitleStudio/.qtc_clangd/
-/SubtitleStudio/.qtcreator/
-/SubtitleStudio/.qmake.stash
-/SubtitleStudio/Makefile*
-/SubtitleStudio/SubtitleStudio_resource.rc
-/SubtitleStudio/ui_mainwindow.h
-*.user
-# Reproducible build output and local IDE state
+# Reproducible build directories (at every depth)
 build*/
 debug/
 release/
+generated-ui/
+# Qt Creator personal settings and caches
 .qtcreator/
 .qtc_clangd/
-.qmake.stash
 *.user
+*.user.*
+# CMake, qmake and Ninja outputs
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+.qmake.stash
+.qmake.cache
 Makefile
 Makefile.*
-CMakeCache.txt
-CMakeFiles/
-*.obj
+build.ninja
+rules.ninja
+.ninja_deps
+.ninja_log
+# Generated compiler, moc, uic and resource outputs
 *.o
+*.obj
 *.exe
+*.pdb
+*.ilk
 moc_*.cpp
 moc_predefs.h
 ui_mainwindow.h

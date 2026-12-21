@@ -18,7 +18,7 @@ CTest：week1_tests、week2_tests、week3_tests、week4_tests、gui_layout_tests
 新增測試：SubtitleStudio/tests/gui_layout_tests.cpp。
 測試視窗尺寸：1120×820、760×640、1600×900、900×1100。
 各尺寸測試 60:40、40:60、75:25 分隔位置（受最小可用尺寸限制），檢查影片比例、區塊位置、時間軸全寬、表格填滿、字幕新增與編輯。
-實際 Windows 平台 GUI 執行成功並載入既有 320×180 測試影片，截圖位於 gui-remake.png。
+實際 Windows 平台 GUI 執行成功並載入既有 320×180 測試影片，截圖位於 [GUI 截圖](../images/gui-remake.png)。
 非 16:9 真實影片未另備測試素材；已檢查 QVideoWidget 使用 KeepAspectRatio，未設定裁切或拉伸。
 
 ## 重現
@@ -39,5 +39,5 @@ $env:PATH = 'C:/Qt/6.11.2/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;C:/Qt/Tools/
 - 使用 Fusion 與統一深色 QPalette，使捲軸、下拉選單及停用控制項保持一致。
 - 藍色選取與字幕邊框、紅色播放指示線保留；播放中表格高亮改為深藍底。
 - week2_tests 的既有輸入框與對話框檢查由淺底深字改為深底淺字，其餘功能檢查保留。
-- Debug 重新建置成功，全部 5 組 CTest 通過；實際 Windows Qt 視窗截圖：gui-remake-dark.png。
+- Debug 重新建置成功，全部 5 組 CTest 通過；實際 Windows Qt 視窗截圖：[GUI 截圖](../images/gui-remake.png)。
 - 作業系統提供的原生檔案選擇器外觀仍由 Windows 管理。
