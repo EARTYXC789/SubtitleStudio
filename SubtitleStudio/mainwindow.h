@@ -7,6 +7,8 @@
 #include "subtitlelookup.hpp"
 class QMediaPlayer;
 class QTimer;
+class TimelineWidget;
+class QLabel;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -24,6 +26,17 @@ public:
 
 private:
     friend struct Week2Checks;
+    friend struct Week3Checks;
+    friend struct Week4Checks;
+    void setupTimeline();
+    void markStart();
+    void markEnd();
+    void shiftDialog();
+    bool shiftTimes(qint64 delta, bool selectedOnly, QString &error);
+    void syncSelection();
+    TimelineWidget *timeline = nullptr;
+    QLabel *timingStatus = nullptr;
+    qint64 pendingStart = -1;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void positionSubtitle();
     void setupPlayer();
@@ -52,6 +65,3 @@ private:
 };
 
 #endif
-
-
-

@@ -16,6 +16,11 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <algorithm>
+#include "timelinewidget.h"
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QComboBox>
 
 // 透明頂層 QLabel 在部分 Windows 樣式不繪製樣式表邊框，明確畫出藍色細框。
 class SubtitlePreviewLabel : public QLabel
@@ -44,12 +49,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     setupPlayer();
     installEventFilter(this);
 
-    ui->actionShift->setEnabled(false);
-    ui->shiftButton->hide();
-
-
-
-    ui->timelineHeading->setText(tr("時間軸（Week 3 預留）"));
+    setupTimeline();
     auto *saveAs = new QAction(tr("另存新檔"), this);
     saveAs->setObjectName("actionSaveAs");
     saveAs->setShortcut(QKeySequence::SaveAs);
@@ -85,6 +85,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     });
     ui->subtitleTable->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     ui->subtitleTable->setSortingEnabled(false);
+    ui->subtitleTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
     ui->subtitleTable->setColumnWidth(0, 60);
     ui->subtitleTable->setColumnWidth(1, 155);
     ui->subtitleTable->setColumnWidth(2, 155);
@@ -126,6 +127,7 @@ void MainWindow::refreshTable()
     clickTimer->stop();
     activeRow = -1;
     lookup.rebuild(subtitles);
+    if (timeline) { timeline->dataChanged(); syncSelection(); }
     syncPosition(player->position());
     updateState();
 }
@@ -146,8 +148,13 @@ void MainWindow::editCell(int row, int column)
     if (!valid || candidate.endMs <= candidate.startMs) {
         QMessageBox::warning(this, tr("字幕格式錯誤"), tr("時間格式為 HH:mm:ss,zzz，結束須晚於開始；字幕不可包含空白分隔行。"));
     } else {
-        subtitles[row] = candidate;
-        modified = true;
+        // cellChanged also fires for presentation roles and repeated editor commits.
+        // Only a real data change should mark an already saved document dirty.
+        if (candidate.startMs != subtitles[row].startMs || candidate.endMs != subtitles[row].endMs
+            || candidate.text != subtitles[row].text) {
+            subtitles[row] = candidate;
+            modified = true;
+        }
     }
     // 只更新原儲存格，避免重建整張表格使編輯器、游標與焦點失效。
     QSignalBlocker blocker(ui->subtitleTable);
@@ -157,6 +164,7 @@ void MainWindow::editCell(int row, int column)
     if (column == 3) ui->subtitleTable->item(row, column)->setText(saved.text);
     clickTimer->stop();
     lookup.rebuild(subtitles);
+    if (timeline) { timeline->dataChanged(); syncSelection(); }
     ui->subtitleTable->resizeRowToContents(row);
     syncPosition(player->position());
     updateState();
@@ -176,7 +184,13 @@ bool MainWindow::saveFile(bool saveAs)
     if (saveAs || path.isEmpty()) {
         path = QFileDialog::getSaveFileName(this, tr("儲存字幕"), path, tr("SRT 字幕 (*.srt)"));
         if (path.isEmpty()) return false;
-        if (!path.endsWith(".srt", Qt::CaseInsensitive)) path += ".srt";
+        if (!path.endsWith(".srt", Qt::CaseInsensitive)) {
+            path += ".srt";
+            // The native dialog only checked the name before the extension was added.
+            if (QFileInfo::exists(path) && QMessageBox::question(this, tr("確認覆寫"),
+                tr("%1 已存在，要覆寫嗎？").arg(path), QMessageBox::Yes | QMessageBox::Cancel,
+                QMessageBox::Cancel) != QMessageBox::Yes) return false;
+        }
     }
     QString error;
     if (!SrtFileHandler::save(path, subtitles, error)) {
@@ -188,6 +202,7 @@ bool MainWindow::saveFile(bool saveAs)
 void MainWindow::newFile()
 {
     if (!confirmChanges()) return;
+    pendingStart = -1; timingStatus->setText(tr("F1 記錄開始 / F2 建立字幕"));
     subtitles.clear(); currentPath.clear(); modified = false; refreshTable();
 }
 
@@ -201,6 +216,7 @@ void MainWindow::importFile()
     if (!SrtFileHandler::load(path, loaded, error)) {
         QMessageBox::warning(this, tr("匯入失敗"), error); return;
     }
+    pendingStart = -1; timingStatus->setText(tr("F1 記錄開始 / F2 建立字幕"));
     subtitles = loaded; currentPath = path; modified = false; refreshTable();
 }
 
@@ -338,6 +354,7 @@ void MainWindow::setupPlayer()
     });
     connect(player, &QMediaPlayer::positionChanged, this, &MainWindow::syncPosition);
     connect(player, &QMediaPlayer::durationChanged, this, [this](qint64 duration) {
+        if (timeline) timeline->setDuration(duration);
         ui->positionSlider->setRange(0, int(qMin(duration, qint64(INT_MAX))));
         syncPosition(player->position());
     });
@@ -362,6 +379,7 @@ void MainWindow::openVideo()
     const QString path = QFileDialog::getOpenFileName(this, tr("開啟影片"), {},
         tr("影片 (*.mp4 *.mkv *.avi *.mov *.webm *.wmv);;所有檔案 (*)"));
     if (path.isEmpty()) return;
+    pendingStart = -1; timingStatus->setText(tr("F1 記錄開始 / F2 建立字幕"));
     clickTimer->stop(); player->stop();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     player->setSource(QUrl::fromLocalFile(path));
@@ -386,6 +404,7 @@ void MainWindow::seek(qint64 position)
 
 void MainWindow::syncPosition(qint64 position)
 {
+    if (timeline) timeline->setPosition(position);
     QSignalBlocker sliderBlocker(ui->positionSlider);
     if (!ui->positionSlider->isSliderDown()) ui->positionSlider->setValue(int(qMin(position, qint64(INT_MAX))));
     ui->playbackTime->setText(SubtitleItem::formatTime(position) + " / " + SubtitleItem::formatTime(player->duration()));
@@ -449,3 +468,99 @@ void MainWindow::positionSubtitle()
 
 
 
+
+
+void MainWindow::setupTimeline()
+{
+    ui->ruler->hide(); ui->track->hide();
+    ui->timelineHeading->setText(tr("時間軸（點擊定位；藍框為字幕）"));
+    timeline = new TimelineWidget(&subtitles, this);
+    ui->timelinePanelLayout->addWidget(timeline);
+    auto *zoom = new QComboBox(this);
+    zoom->addItem(tr("放大：10 ms / px"), 10);
+    zoom->addItem(tr("一般：50 ms / px"), 50);
+    zoom->addItem(tr("縮小：200 ms / px"), 200);
+    zoom->addItem(tr("總覽：1000 ms / px"), 1000);
+    zoom->setCurrentIndex(1);
+    ui->timelinePanelLayout->addWidget(zoom);
+    connect(zoom, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+        [this, zoom] { timeline->setZoom(zoom->currentData().toInt()); });
+    connect(timeline, &TimelineWidget::seekRequested, this, &MainWindow::seek);
+    connect(timeline, &TimelineWidget::subtitleClicked, this, [this](int row) {
+        clickTimer->stop(); ui->subtitleTable->selectRow(row); ui->subtitleTable->setCurrentCell(row, 3);
+    });
+    connect(ui->subtitleTable, &QTableWidget::itemSelectionChanged, this, &MainWindow::syncSelection);
+    timingStatus = new QLabel(tr("F1 記錄開始 / F2 建立字幕"), this);
+    ui->timelinePanelLayout->addWidget(timingStatus);
+    auto *start = new QAction(tr("記錄開始 (F1)"), this);
+    auto *end = new QAction(tr("建立字幕 (F2)"), this);
+    start->setObjectName("actionMarkStart"); end->setObjectName("actionMarkEnd");
+    start->setShortcut(QKeySequence(Qt::Key_F1)); end->setShortcut(QKeySequence(Qt::Key_F2));
+    ui->subtitleMenu->addActions({start, end});
+    connect(start, &QAction::triggered, this, &MainWindow::markStart);
+    connect(end, &QAction::triggered, this, &MainWindow::markEnd);
+    ui->actionShift->setEnabled(true); ui->shiftButton->show();
+    connect(ui->actionShift, &QAction::triggered, this, &MainWindow::shiftDialog);
+    connect(ui->shiftButton, &QPushButton::clicked, ui->actionShift, &QAction::trigger);
+}
+void MainWindow::syncSelection()
+{
+    QSet<int> rows;
+    for (const auto &index : ui->subtitleTable->selectionModel()->selectedRows()) rows.insert(index.row());
+    timeline->setSelection(rows);
+}
+void MainWindow::markStart()
+{
+    if (player->duration() <= 0 || !player->isSeekable()) {
+        timingStatus->setText(tr("請先載入可定位的影片。")); return;
+    }
+    pendingStart = player->position();
+    timingStatus->setText(tr("已記錄開始：%1；按 F2 建立字幕").arg(SubtitleItem::formatTime(pendingStart)));
+}
+void MainWindow::markEnd()
+{
+    if (pendingStart < 0) { QMessageBox::warning(this, tr("快速打軸"), tr("請先按 F1 記錄開始時間。")); return; }
+    const qint64 end = player->position();
+    if (end <= pendingStart) { QMessageBox::warning(this, tr("快速打軸"), tr("結束時間必須晚於開始時間。")); return; }
+    subtitles.append({int(subtitles.size()) + 1, pendingStart, end, tr("新字幕")});
+    pendingStart = -1; modified = true; refreshTable();
+    ui->subtitleTable->setCurrentCell(subtitles.size() - 1, 3);
+    ui->subtitleTable->setFocus();
+    ui->subtitleTable->editItem(ui->subtitleTable->item(subtitles.size() - 1, 3));
+    timingStatus->setText(tr("已建立字幕；F1 記錄下一筆開始"));
+}
+bool MainWindow::shiftTimes(qint64 delta, bool selectedOnly, QString &error)
+{
+    error.clear(); QSet<int> rows;
+    if (selectedOnly) for (const auto &i : ui->subtitleTable->selectionModel()->selectedRows()) rows.insert(i.row());
+    else for (int i = 0; i < subtitles.size(); ++i) rows.insert(i);
+    if (rows.isEmpty()) { error = tr("作用範圍內沒有字幕。"); return false; }
+    constexpr qint64 limit = 3600000000000LL;
+    for (int row : rows) {
+        const auto &cue = subtitles[row];
+        if (cue.startMs < 0 || cue.endMs <= cue.startMs || cue.endMs >= limit
+            || delta < -cue.startMs || delta >= limit - cue.endMs) {
+            error = tr("平移後時間無效：開始不得小於 0，時間不得超出 SRT 支援範圍。所有字幕均未修改。"); return false;
+        }
+    }
+    if (delta == 0) return true;
+    for (int row : rows) { subtitles[row].startMs += delta; subtitles[row].endMs += delta; }
+    modified = true; refreshTable(); return true;
+}
+void MainWindow::shiftDialog()
+{
+    QDialog dialog(this); dialog.setWindowTitle(tr("字幕時間平移"));
+    QFormLayout layout(&dialog);
+    QLineEdit amount("0", &dialog); amount.setObjectName("shiftMilliseconds");
+    QComboBox scope(&dialog); scope.addItems({tr("全部字幕"), tr("已選取字幕")});
+    layout.addRow(tr("毫秒（負數提前，正數延後）"), &amount); layout.addRow(tr("作用範圍"), &scope);
+    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog); layout.addRow(&buttons);
+    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        bool ok; qint64 delta = amount.text().trimmed().toLongLong(&ok); QString error;
+        if (!ok) error = tr("請輸入有效的整數毫秒。");
+        else if (shiftTimes(delta, scope.currentIndex() == 1, error)) { dialog.accept(); return; }
+        QMessageBox::warning(&dialog, tr("無法平移"), error);
+    });
+    dialog.exec();
+}

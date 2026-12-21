@@ -1,0 +1,11 @@
+# Local build and Qt Creator outputs
+/SubtitleStudio/build*/
+/SubtitleStudio/debug/
+/SubtitleStudio/release/
+/SubtitleStudio/.qtc_clangd/
+/SubtitleStudio/.qtcreator/
+/SubtitleStudio/.qmake.stash
+/SubtitleStudio/Makefile*
+/SubtitleStudio/SubtitleStudio_resource.rc
+/SubtitleStudio/ui_mainwindow.h
+*.user

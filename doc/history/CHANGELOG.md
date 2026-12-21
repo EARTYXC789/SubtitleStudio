@@ -47,3 +47,25 @@
 - 加入 SRT 讀寫與 GUI 增刪編輯回歸測試。
 
 詳細操作與限制見 [Week 1 說明](../archive/README_Week1.md)。
+
+## SubtitleStudio V3.0（Week 3 / 0.3.0）
+
+新增 QPainter 時間軸、重疊字幕分層、藍框與文字截斷、播放線、點擊定位與表格選取同步、縮放及捲動；新增 F1/F2 快速打軸、狀態顯示與輸入驗證；新增全部／選取字幕的整數毫秒平移，驗證成功才一次套用。
+
+沿用 Week 1/2 的單一字幕資料與播放器、編輯及 SRT 功能。Qt 6.11.2 / MinGW 13.1 建置成功，CTest 3/3 通過，Week 3 原生 Windows 測試結束碼 0。操作、修改檔案與驗證限制見 README_Week3.md。
+
+## 0.4.0 — Week 4
+
+- 完整回顧既有功能，補強 UTF-8 驗證及 BOM 處理，保留 QSaveFile 與 Dirty Flag。
+- 補副檔名後再次確認既存目標，避免繞過原生另存覆寫確認。
+- 同值編輯及零平移不再新增修改狀態。
+- 時間軸快取可見列、局部重繪播放線並略過相同像素及相同選取更新。
+- 新增 Week4 異常檔案、未儲存流程、長字幕縮放及大量資料測試；最終 CTest 4/4、原生 Week2～4 與 qmake release 建置通過。
+- 新增 README、ARCHITECTURE、TEST_REPORT 與 SRT 範例；完整結果及未測項見 TEST_REPORT.md。
+
+## v1.0.0-beta
+
+- 依使用者要求將目前整合成果發佈為 beta 標籤，非正式驗收完成版。
+- 已通過：人工字幕顯示、實體 F1/F2；自動化測試結果及 Dirty Flag 修正見 TEST_REPORT.md。
+- 待確認：儲存後新建的人工重測、未儲存三種選項逐項人工驗收。
+- 固定 Week2 回歸用 sample-baseline.srt，避免人工修改 sample.srt 影響既有預期；人工編輯文件保留本機。

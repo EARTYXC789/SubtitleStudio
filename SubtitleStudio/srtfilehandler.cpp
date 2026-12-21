@@ -22,10 +22,15 @@ bool SrtFileHandler::load(const QString &path, QVector<SubtitleItem> &items, QSt
     error.clear();
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) { error = file.errorString(); return false; }
-    QTextStream stream(&file);
-    useUtf8(stream);
-    QString content = stream.readAll();
-    if (stream.status() != QTextStream::Ok) { error = QStringLiteral("讀取失敗。"); return false; }
+    QByteArray bytes = file.readAll();
+    if (file.error() != QFileDevice::NoError) { error = file.errorString(); return false; }
+    if (bytes.startsWith(QByteArray::fromHex("efbbbf"))) bytes.remove(0, 3);
+    // Reject damaged UTF-8 instead of silently saving replacement characters.
+    QString content = QString::fromUtf8(bytes);
+    if (content.toUtf8() != bytes) {
+        error = QStringLiteral("檔案不是有效的 UTF-8，請先轉換編碼後再匯入。");
+        return false;
+    }
     if (content.startsWith(QChar(0xfeff))) content.remove(0, 1);
     content.replace("\r\n", "\n");
     content.replace('\r', '\n');

@@ -90,7 +90,7 @@ struct Week2Checks {
         table->cellClicked(0, 3);
         check(waitFor([&] { return w.player->playbackState() == QMediaPlayer::PausedState && w.player->position() == 1000 && frames > previousFrames; }), "stopped click decodes target frame while paused");
         QString loadError;
-        check(SrtFileHandler::load(QFileInfo(videoPath).dir().filePath("sample.srt"), w.subtitles, loadError), "load reported sample");
+        check(SrtFileHandler::load(QFileInfo(videoPath).dir().filePath("sample-baseline.srt"), w.subtitles, loadError), "load reported sample");
         w.refreshTable(); w.seek(1500);
         check(waitFor([&] { return label->isVisible() && label->text() == w.subtitles[0].text; }), "sample first subtitle visible");
         check(label->windowFlags().testFlag(Qt::WindowTransparentForInput) && label->testAttribute(Qt::WA_TranslucentBackground), "native overlay configuration");

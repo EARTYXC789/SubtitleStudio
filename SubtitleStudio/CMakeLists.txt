@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 0.2.1 LANGUAGES CXX)
+project(SubtitleStudio VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -15,9 +15,10 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Multimedia Multim
 set(PROJECT_SOURCES
         main.cpp
         mainwindow.cpp
+        timelinewidget.cpp timelinewidget.h
         mainwindow.h
         mainwindow.ui
-        subtitleitem.hpp subtitleitem.cpp srtfilehandler.hpp srtfilehandler.cpp
+        subtitlelookup.hpp subtitleitem.hpp subtitleitem.cpp srtfilehandler.hpp srtfilehandler.cpp
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
@@ -77,7 +78,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(week1_tests tests/week1_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui
+    add_executable(week1_tests tests/week1_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui timelinewidget.cpp timelinewidget.h
         subtitleitem.cpp srtfilehandler.cpp)
     target_include_directories(week1_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(week1_tests PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Multimedia Qt${QT_VERSION_MAJOR}::MultimediaWidgets)
@@ -85,9 +86,26 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING AND QT_VERSION_MAJOR EQUAL 6)
-    add_executable(week2_tests tests/week2_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui subtitleitem.cpp srtfilehandler.cpp)
+    add_executable(week2_tests tests/week2_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui timelinewidget.cpp timelinewidget.h subtitleitem.cpp srtfilehandler.cpp)
     target_include_directories(week2_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(week2_tests PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets)
     add_test(NAME week2_tests COMMAND week2_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/week2_fixture.mp4)
     set_tests_properties(week2_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+endif()
+
+
+if(BUILD_TESTING AND QT_VERSION_MAJOR EQUAL 6)
+    add_executable(week3_tests tests/week3_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui timelinewidget.cpp timelinewidget.h subtitleitem.cpp srtfilehandler.cpp)
+    target_include_directories(week3_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(week3_tests PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets)
+    add_test(NAME week3_tests COMMAND week3_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/week2_fixture.mp4)
+    set_tests_properties(week3_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(week4_tests tests/week4_tests.cpp mainwindow.cpp mainwindow.h mainwindow.ui timelinewidget.cpp timelinewidget.h subtitleitem.cpp srtfilehandler.cpp)
+    target_include_directories(week4_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(week4_tests PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Multimedia Qt${QT_VERSION_MAJOR}::MultimediaWidgets)
+    add_test(NAME week4_tests COMMAND week4_tests -platform offscreen)
+    set_tests_properties(week4_tests PROPERTIES TIMEOUT 60)
 endif()
