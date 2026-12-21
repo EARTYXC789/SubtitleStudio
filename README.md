@@ -1,4 +1,4 @@
-# Subtitle Studio — v1.5.0-beta
+# Subtitle Studio — v1.5.1-beta
 
 Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接編輯的多軌時間軸、影片播放、SRT 交換、多字幕同步及全螢幕預覽。
 
@@ -9,6 +9,8 @@ Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接�
 - [靜態檢查與待驗收清單](doc/verification/TEST_REPORT.md)
 - [架構與資料流](doc/technical/ARCHITECTURE.md)
 - [更新紀錄](doc/history/CHANGELOG.md)
+
+多軌貼上會保留軌道間距。若目的軌道不足，請改選較上方的軌道或先新增軌道。預覽空間不足時優先顯示上方軌道，可切換全螢幕查看。
 
 本版依開發限制未執行建置、測試或啟動應用程式，僅做靜態檢查。影片輸出、剪輯及 FFmpeg 輸出整合預留至 v2.0.0-beta，本版不包含自動儲存。
 

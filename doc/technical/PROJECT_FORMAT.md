@@ -1,4 +1,4 @@
-# Project format — v1.5.0-beta
+# Project format — v1.5.1-beta
 
 `.ssp` contains UTF-8 JSON. `format` is `SubtitleStudioProject`; `schemaVersion`
 is the integer 1, independent of application version. Unsupported schemas are
@@ -60,7 +60,7 @@ ordering, project settings or cue identity. The GUI separates SRT exchange from 
 }
 ```
 
-Schema 1 is unchanged in v1.5.0-beta. Track names must be nonblank. Legacy duplicate
+Schema 1 is unchanged in v1.5.1-beta. Track names must be nonblank. Legacy duplicate
 names remain accepted and are preserved with their IDs and cue references; the GUI
 warns and labels selectors with #ID. New/renamed tracks reject duplicate trimmed
 names. Colors are derived from IDs and are not serialized. Existing zoom values

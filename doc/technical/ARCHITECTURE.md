@@ -1,4 +1,4 @@
-# 架構與資料流 — v1.5.0-beta
+# 架構與資料流 — v1.5.1-beta
 
 MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<SubtitleTrack>`、穩定 ID 配置器、專案路徑與影片來源。表格、時間軸、預覽和查找索引皆由此模型更新；表格不開啟排序。`StudioProject` 是儲存／載入邊界的值物件，不是第二份持續同步的編輯模型。
 
@@ -52,11 +52,11 @@ QObject 子物件由 parent 擁有，延遲 callback 帶 this context。正式�
 
 ## v1.5 預覽與直接編輯
 
-findAll 回傳全部活動列；同時起訖事件先結束再開始，遵守半開區間。MainWindow 按軌道與同軌優先順序排列，拖曳時以提案覆寫單筆時間與軌道。previewLabels 以穩定 ID 延遲建立，離開活動區間僅隱藏，刪除字幕時釋放；文字不變不重設。尺寸依字型量測、限制 Fit 內容範圍，溢出空間時由反向 raise 保證上方軌道的 Z-order。trackcolor.hpp 共用配色，不新增專案欄位。currentSubtitle 為隱藏的相容狀態標籤，不負責實際疊加。
+findAll 回傳全部活動列；同時起訖事件先結束再開始，遵守半開區間。MainWindow 按軌道與同軌優先順序排列，拖曳時以提案覆寫單筆時間與軌道。previewLabels 以穩定 ID 延遲建立，離開活動區間後可重用，最多保留八個閒置工具窗，刪除字幕時釋放對應視窗；文字不變不重設。尺寸依字型量測、限制 Fit 內容範圍，高度不足時依優先序分配可用行高，隱藏放不下的字幕。trackcolor.hpp 共用配色，不新增專案欄位。currentSubtitle 為隱藏的相容狀態標籤，不負責實際疊加。
 
 全螢幕將原 previewAspectContainer 暫移到主視窗擁有的獨立 QWidget；原 videoSurface、QVideoWidget、QMediaPlayer 與音訊輸出均保留。字幕工具窗暫改 owner。返回時插回 previewPanelLayout 原位置，轉回 owner，視窗 deleteLater；關閉事件／Esc 都走同一還原入口，主編輯視窗狀態不變。
 
-時間軸只發出 selectionRequested、editRequested、contextRequested 與原 cueEditRequested；MainWindow 統一執行文件命令。選取依穩定 ID 在表格刷新後恢復。剪貼簿使用帶版本的 JSON MIME，另附純文字供外部複製；驗證格式、時間與文字後才允許貼上。保存相對起訖與相對軌道次序，貼上配置新 ID，以單次 append／按 ID 移除實作一筆命令；分割保存一筆原字幕與兩筆新字幕，不複製整份專案。原生文字元件透過 ShortcutOverride 保有 Delete、Ctrl+C/X/V/Z/Y。
+時間軸只發出 selectionRequested、editRequested、contextRequested 與原 cueEditRequested；MainWindow 統一執行文件命令。選取依穩定 ID 在表格刷新後恢復。剪貼簿使用帶版本的 JSON MIME，另附純文字供外部複製；驗證格式、時間與文字後才允許貼上。剪貼簿更新時計算最晚結束時間與軌道跨度，目的軌道不足時整批拒絕。保存相對起訖與相對軌道次序，貼上配置新 ID，以單次 append／按 ID 移除實作一筆命令；分割保存一筆原字幕與兩筆新字幕，不複製整份專案。原生文字元件透過 ShortcutOverride 保有 Delete、Ctrl+C/X/V/Z/Y。
 
 ProjectFile 與 GUI 共用 subtitleTrackNameValid；schema 1 解碼／保存明確允許保留舊重複名稱，禁止空白，GUI 新增／改名額外拒絕 canonical trimmed 同名。載入提示使用者但不修改名稱或字幕歸屬；TrackDelegate 的 UserRole 與選項資料均綁定 Track ID。
 

@@ -71,7 +71,10 @@ private:
     friend struct Week4Checks;
     QHash<quint64, QLabel*> previewLabels;
     QVector<quint64> visiblePreviewIds;
-    QSet<int> activeRows;
+    QSet<int> activeRows, previewRows;
+    int previewFirst = -1;
+    bool previewDirty = true;
+    int updatePreviews(const QSet<int> &rows);
     QWidget *fullscreenWindow = nullptr;
     void toggleFullscreen();
     void hidePreviews();
@@ -79,6 +82,9 @@ private:
     void editSubtitle();
     void addSubtitleAt(qint64 time, quint64 track);
     void copySubtitles(bool cut = false);
+    void refreshClipboard();
+    qint64 clipboardEnd = 0;
+    int clipboardTracks = 0;
     QVector<SubtitleItem> clipboardItems;
     QVector<SubtitleItem> clipboardCues() const;
     bool canPasteSubtitles(qint64 time, quint64 track) const;

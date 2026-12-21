@@ -72,8 +72,10 @@ void TimelineWidget::updateRanges() {
 }
 QRect TimelineWidget::timeRect(qint64 start,qint64 end,int lane) const {
     const qint64 x=start/scale-horizontalScrollBar()->value()+labelWidth;
-    return QRect(int(qBound(qint64(INT_MIN/2),x,qint64(INT_MAX/2))),32+lane*34-verticalScrollBar()->value(),
-        int(qBound(qint64(2),(end-start)/scale,qint64(INT_MAX/2))),28);
+    // Keep long cues visible past INT_MAX/2, including during a drag.
+    const qint64 left=qBound(qint64(INT_MIN+1),x,qint64(INT_MAX-2));
+    const qint64 width=qBound(qint64(2),(end-start)/scale,qint64(INT_MAX)-qMax(qint64(0),left));
+    return QRect(int(left),32+lane*34-verticalScrollBar()->value(),int(width),28);
 }
 QRect TimelineWidget::cueRect(int row) const { return timeRect((*items)[row].startMs,(*items)[row].endMs,lanes.value(row)); }
 qint64 TimelineWidget::tickInterval() const { qint64 tick=1000; while(tick/scale<130)tick*=2; return tick; }
@@ -177,7 +179,8 @@ void TimelineWidget::updateDrag() {
     if(mode==Idle)return;
     if(mode==Playhead) {
         const auto target=targetAt(pointer.x());setPosition(target);emit previewRequested(target);
-        if(!throttle.isValid() || throttle.elapsed()>=50){throttle.start();emit seekRequested(target);}return;
+        if(!throttle.isValid() || throttle.elapsed()>=50){throttle.start();emit seekRequested(target);}
+        return;
     }
     if(!moved && (pointer-pressPoint).manhattanLength()<QApplication::startDragDistance())return;
     moved=true;edgeTimer->start();
@@ -216,8 +219,8 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *e) {
 }
 void TimelineWidget::mouseReleaseEvent(QMouseEvent *e) {
     if(mode==Idle || e->button()!=Qt::LeftButton)return;
-    pointer=e->pos();updateDrag();const auto oldMode=mode;mode=Idle;edgeTimer->stop();
-    if(oldMode==Playhead){const auto target=targetAt(pointer.x());emit seekRequested(target);emit previewRequested(target);setPosition(target);}
+    pointer=e->pos();if(mode!=Playhead)updateDrag();const auto oldMode=mode;mode=Idle;edgeTimer->stop();
+    if(oldMode==Playhead){const auto target=targetAt(pointer.x());emit seekRequested(target);}
     else if(moved && validEdit)emit cueEditRequested(editRow,previewStart,previewEnd,previewTrack);
     else if(!moved && seeking)emit seekRequested(targetAt(pointer.x()));
     editRow=-1;moved=false;emit editCancelled();viewport()->update();
@@ -226,11 +229,13 @@ void TimelineWidget::cancelDrag() { if(mode==Idle)return;mode=Idle;editRow=-1;mo
 void TimelineWidget::keyPressEvent(QKeyEvent *e) { if(e->key()==Qt::Key_Escape && mode!=Idle){cancelDrag();e->accept();}else QAbstractScrollArea::keyPressEvent(e); }
 void TimelineWidget::edgeScroll() {
     if(mode==Idle || (mode!=Playhead && !moved))return;
+    const int oldX=horizontalScrollBar()->value(),oldY=verticalScrollBar()->value();
     internalScroll=true;
     const int dx=pointer.x()<labelWidth+20?-16:pointer.x()>viewport()->width()-20?16:0;
     if(mode==Playhead || horizontalDrag)horizontalScrollBar()->setValue(horizontalScrollBar()->value()+dx);
     if(mode!=Playhead){const int dy=pointer.y()<40?-10:pointer.y()>viewport()->height()-20?10:0;verticalScrollBar()->setValue(verticalScrollBar()->value()+dy);}
-    internalScroll=false;updateDrag();
+    internalScroll=false;
+    if(oldX!=horizontalScrollBar()->value() || oldY!=verticalScrollBar()->value())updateDrag();
 }
 
 int TimelineWidget::hitCue(QPoint point) const {
