@@ -15,15 +15,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include "version.h"
-#include <QVideoWidget>
+#include "videopreviewwidget.h"
 #include <QApplication>
 #include <QPalette>
 #include <QTimer>
 #include <QLineEdit>
 #include <QEvent>
-#include <QFontMetrics>
-#include <QPainter>
-#include <QPaintEvent>
 #include "mainwindow.h"
 #ifdef SUBTITLESTUDIO_QMAKE_BUILD
 #include <generated-ui/ui_mainwindow.h>
@@ -46,7 +43,7 @@
 #include <QFormLayout>
 #include <QComboBox>
 #include <QCheckBox>
-#include <QVideoSink>
+#include <QScreen>
 #include <QHBoxLayout>
 #include <QHash>
 #include <tuple>
@@ -85,26 +82,6 @@ private:
 #include "trackcolor.h"
 #include <cmath>
 #include <climits>
-
-class SubtitlePreviewLabel : public QLabel
-{
-public:
-    using QLabel::QLabel;
-    static constexpr int horizontalPadding = 9;
-    static constexpr int verticalPadding = 4;
-    int textFlags = Qt::AlignCenter | Qt::TextWordWrap;
-    QColor outline = QColor("#468cff");
-protected:
-    void paintEvent(QPaintEvent *event) override {
-        QPainter painter(this);
-        painter.setClipRegion(event->region());
-        painter.setPen(Qt::white);
-        painter.drawText(rect().adjusted(horizontalPadding, verticalPadding,
-                                         -horizontalPadding, -verticalPadding), textFlags, text());
-        painter.setPen(outline);
-        painter.drawRect(rect().adjusted(0, 0, -1, -1));
-    }
-};
 
 // Track editors bind to IDs, including legacy projects with duplicate display names.
 class TrackDelegate : public QStyledItemDelegate {
@@ -258,9 +235,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 MainWindow::~MainWindow() {
     qApp->removeEventFilter(this);
     disconnect(player,nullptr,this,nullptr);
+    player->setVideoSink(nullptr);
     disconnect(timeline,nullptr,this,nullptr);
     if(fullscreenWindow)toggleFullscreen();
-    hidePreviews();
     // QUndoStack clears commands on destruction and can emit clean/index signals.
     disconnect(history,nullptr,this,nullptr);delete history;history=nullptr;
     delete ui;
@@ -295,10 +272,6 @@ void MainWindow::refreshTable()
     QSet<quint64> selectedIds;
     for(const auto &index:ui->subtitleTable->selectionModel()->selectedRows())
         if(auto *cell=ui->subtitleTable->item(index.row(),0))selectedIds.insert(cell->data(Qt::UserRole).toULongLong());
-    QSet<quint64> currentIds;for(const auto &cue:subtitles)currentIds.insert(cue.id);
-    for(auto it=previewLabels.begin();it!=previewLabels.end();) {
-        if(!currentIds.contains(it.key())){delete it.value();it=previewLabels.erase(it);}else ++it;
-    }
     const int oldRow=ui->subtitleTable->currentRow();
     const quint64 currentId=oldRow>=0 && ui->subtitleTable->item(oldRow,0)
         ?ui->subtitleTable->item(oldRow,0)->data(Qt::UserRole).toULongLong():0;
@@ -510,38 +483,13 @@ void MainWindow::setupPlayer()
 {
     player = new QMediaPlayer(this);
     player->setObjectName("mediaPlayer");
-    auto *video = new QVideoWidget(ui->videoSurface);
-    video->setObjectName("videoWidget");
-    // 忽略影片原始解析度的 sizeHint，讓預覽受版面配置約束並保持長寬比。
-    video->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-    video->setMinimumSize(1, 1);
-    video->setAspectRatioMode(Qt::KeepAspectRatio);
+    preview = new VideoPreviewWidget(ui->videoSurface);
+    preview->setObjectName("videoWidget");
     ui->previewSymbol->hide();
     ui->previewMessage->hide();
-    // 清除預留排版項目，保留 Designer 元件的所有權。
     while (auto *item = ui->videoLayout->takeAt(0)) delete item;
-    ui->videoLayout->addWidget(video, 1);
-    ui->previewPanelLayout->removeWidget(ui->currentSubtitle);
-    delete ui->currentSubtitle;
-    ui->currentSubtitle = new SubtitlePreviewLabel(this);
-    ui->currentSubtitle->setObjectName("currentSubtitle");
-    ui->currentSubtitle->setAlignment(Qt::AlignCenter);
-    // 字幕作為影片區域上的獨立疊加元件，不占用影片的版面高度。
-    // 原生影音表面可能蓋住一般 QWidget；以主視窗擁有的透明工具窗顯示字幕。
-    // 不設全域置頂，不接收輸入，也不搶走表格的編輯焦點。
-    ui->currentSubtitle->setParent(this, Qt::Tool | Qt::FramelessWindowHint
-        | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
-    ui->currentSubtitle->setAttribute(Qt::WA_TranslucentBackground);
-    ui->currentSubtitle->setAttribute(Qt::WA_StyledBackground);
-    ui->currentSubtitle->setAttribute(Qt::WA_ShowWithoutActivating);
-    ui->currentSubtitle->setAttribute(Qt::WA_TransparentForMouseEvents);
-    ui->currentSubtitle->setTextFormat(Qt::PlainText);
-    ui->currentSubtitle->setWordWrap(true);
-    ui->currentSubtitle->setMinimumSize(0, 0);
-    ui->currentSubtitle->setStyleSheet("color:white; background:transparent; border:1px solid #468cff; padding:3px 8px;");
-    ui->currentSubtitle->hide();
-    player->setVideoOutput(video);
-    connect(video->videoSink(), &QVideoSink::videoSizeChanged, this, [this] { positionSubtitle(); });
+    ui->videoLayout->addWidget(preview, 1);
+    player->setVideoSink(preview->videoSink());
     auto *volume = new QSlider(Qt::Horizontal, this);
     volume->setObjectName("volumeSlider");
     volume->setRange(0, 100); volume->setValue(70); volume->setMaximumWidth(100);
@@ -566,6 +514,7 @@ void MainWindow::setupPlayer()
     previewOverflow->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     ui->playbackButtonsLayout->addWidget(previewOverflow, 1);
     previewOverflow->hide();
+    connect(preview, &VideoPreviewWidget::overflowChanged, previewOverflow, &QLabel::setVisible);
     auto *fullscreen=new QToolButton(this);fullscreen->setObjectName("fullscreenButton");
     fullscreen->setIcon(style()->standardIcon(QStyle::SP_TitleBarMaxButton));
     fullscreen->setToolTip(tr("全螢幕預覽"));fullscreen->setAccessibleName(fullscreen->toolTip());
@@ -581,7 +530,7 @@ void MainWindow::setupPlayer()
     ui->positionSlider->setRange(0, 0);
     connect(ui->actionOpen, &QAction::triggered, this, &MainWindow::openVideo);
     connect(ui->openVideoButton, &QPushButton::clicked, this, &MainWindow::openVideo);
-    connect(stop, &QPushButton::clicked, this, [this] { if (!videoReady()) return; player->stop(); syncPosition(player->position()); });
+    connect(stop, &QPushButton::clicked, this, [this] { if (!videoReady()) return; preview->setFramesEnabled(false); player->stop(); syncPosition(player->position()); });
     auto playing = [this] {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         return player->playbackState() == QMediaPlayer::PlayingState;
@@ -595,6 +544,7 @@ void MainWindow::setupPlayer()
         syncPosition(player->position());
     });
     auto stateChanged = [this, playing] {
+        if (player->playbackState() != QMediaPlayer::StoppedState) preview->setFramesEnabled(true);
         ui->playPauseButton->setIcon(style()->standardIcon(playing()?QStyle::SP_MediaPause:QStyle::SP_MediaPlay));
         ui->playPauseButton->setToolTip(playing()?tr("暫停"):tr("播放"));
         syncPosition(player->position());
@@ -612,8 +562,8 @@ void MainWindow::setupPlayer()
     });
 #endif
     connect(player, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
-        mediaTransition = status==QMediaPlayer::LoadingMedia || status==QMediaPlayer::InvalidMedia || status==QMediaPlayer::NoMedia;
-        if(mediaTransition){hidePreviews();clickTimer->stop();pendingRow=-1;}
+        if (status == QMediaPlayer::InvalidMedia || status == QMediaPlayer::NoMedia) preview->clearFrame();
+        if (status == QMediaPlayer::LoadingMedia || status == QMediaPlayer::InvalidMedia || status == QMediaPlayer::NoMedia) { clickTimer->stop(); pendingRow=-1; }
         if (status == QMediaPlayer::LoadingMedia) ui->mediaState->setText(tr("載入中…"));
         else if (status == QMediaPlayer::InvalidMedia) ui->mediaState->setText(tr("無法播放：%1").arg(player->errorString()));
         else if (status == QMediaPlayer::EndOfMedia) ui->mediaState->setText(tr("播放結束"));
@@ -723,44 +673,14 @@ int MainWindow::updatePreviews(const QSet<int> &rows) {
         const int ra=subtitleTrackIndex(tracks,ta),rb=subtitleTrackIndex(tracks,tb);
         return subtitlePriorityBefore(ra,subtitles[a].startMs,a,rb,subtitles[b].startMs,b);
     });
-    QSet<quint64> nextVisible;
-    for(int r:ordered)nextVisible.insert(subtitles[r].id);
-    QVector<quint64> idle;
-    for(auto it=previewLabels.cbegin();it!=previewLabels.cend();++it) {
-        if(!nextVisible.contains(it.key())) {
-            it.value()->hide();
-            idle.append(it.key());
-        }
+    QVector<VideoPreviewWidget::Caption> captions;
+    captions.reserve(ordered.size());
+    for (int r : ordered) {
+        const auto &cue = subtitles[r];
+        captions.append({cue.text, subtitleTrackColor(r == previewRow ? dragTrack : cue.trackId)});
     }
-    visiblePreviewIds.clear();
-    for(int r:ordered) {
-        const auto &cue=subtitles[r];
-        auto *label=previewLabels.value(cue.id,nullptr);
-        if(!label && !idle.isEmpty()) {
-            label=previewLabels.take(idle.takeLast());
-            previewLabels.insert(cue.id,label);
-        }
-        if(!label) {
-            label=new SubtitlePreviewLabel(fullscreenWindow?fullscreenWindow:this);
-            label->setWindowFlags(Qt::Tool|Qt::FramelessWindowHint|Qt::WindowDoesNotAcceptFocus|Qt::WindowTransparentForInput);
-            label->setAttribute(Qt::WA_TranslucentBackground);
-            label->setAttribute(Qt::WA_ShowWithoutActivating);
-            label->setAttribute(Qt::WA_TransparentForMouseEvents);
-            label->setAlignment(Qt::AlignCenter);label->setTextFormat(Qt::PlainText);label->setWordWrap(true);
-            previewLabels.insert(cue.id,label);
-        }
-        auto *preview=static_cast<SubtitlePreviewLabel*>(label);
-        const auto color=subtitleTrackColor(r==previewRow?dragTrack:cue.trackId);
-        if(preview->outline!=color){preview->outline=color;preview->update();}
-        if(label->text()!=cue.text)label->setText(cue.text);
-        visiblePreviewIds.append(cue.id);
-    }
-    while(idle.size()>8)delete previewLabels.take(idle.takeLast());
-    const int row=ordered.isEmpty()?-1:ordered.first();
-    // Keep the original Designer label as a hidden compatibility/status object.
-    ui->currentSubtitle->setText(row<0?QString():subtitles[row].text);
-    positionSubtitle();
-    return row;
+    preview->setCaptions(captions);
+    return ordered.isEmpty() ? -1 : ordered.first();
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
@@ -783,110 +703,11 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             event->accept();return true;
         }
     }
-    if (watched == qApp && (type == QEvent::ApplicationDeactivate || type == QEvent::ApplicationActivate)) {
-        previewSuspended = type == QEvent::ApplicationDeactivate; positionSubtitle();
-    }
-    if (watched == this || watched == fullscreenWindow
-        || (eventWidget && eventWidget->objectName()=="videoWidget"
-            && (isAncestorOf(eventWidget) || (fullscreenWindow && fullscreenWindow->isAncestorOf(eventWidget))))) {
-        if (type == QEvent::WindowDeactivate && QApplication::applicationState() != Qt::ApplicationActive) { previewSuspended=true;hidePreviews(); }
-        else if(type == QEvent::WindowActivate) { previewSuspended=false;positionSubtitle(); }
-        else if (type == QEvent::Hide) hidePreviews();
-        else if (type == QEvent::Resize || type == QEvent::Move || type == QEvent::Show
-                 || type == QEvent::WindowStateChange) {
-            positionSubtitle();
-            QTimer::singleShot(0, this, [this] { positionSubtitle(); });
-        }
-    }
     return QMainWindow::eventFilter(watched, event);
-}
-
-void MainWindow::hidePreviews() {
-    for(auto id:visiblePreviewIds)if(auto *label=previewLabels.value(id))label->hide();
-    ui->currentSubtitle->hide();
-    if(previewOverflow)previewOverflow->hide();
-}
-
-void MainWindow::positionSubtitle()
-{
-    auto *video = ui->videoSurface->findChild<QVideoWidget*>("videoWidget");
-    if (!video) return;
-    if (settingSource || mediaTransition || !isVisible() || isMinimized() || !video->isVisible() || previewSuspended) {
-        hidePreviews(); return;
-    }
-    const QRect area=AspectRatioWidget::fitRect(QRect(video->mapToGlobal(QPoint()),video->size()),video->videoSink()->videoSize());
-    constexpr int minFont = 10; // Logical pixels, including on high-DPI displays.
-    constexpr int gap = 6;
-    const int width = area.width()*9/10;
-    const int textWidth = width - 2*SubtitlePreviewLabel::horizontalPadding;
-    const int budget = area.height();
-    const int preferredFont = qBound(minFont, budget/16, 24);
-    QFont font = this->font();
-    struct CaptionSize { quint64 id; int width; int height; int flags; };
-    QVector<CaptionSize> sizes;
-    // Select readable captions in track order, skipping those that cannot fit.
-    auto fit = [&](int pixels, const QVector<quint64> &ids, QVector<CaptionSize> &result) {
-        font.setPixelSize(pixels);
-        const QFontMetrics metrics(font, video);
-        result.clear();
-        int height = 0;
-        if (textWidth <= 0 || budget <= 0) return height;
-        for (auto id : ids) {
-            const auto *label = previewLabels.value(id);
-            if (!label) continue;
-            const QRect textRect(0, 0, textWidth, budget);
-            int flags = Qt::AlignCenter | Qt::TextWordWrap;
-            QRect bounds = metrics.boundingRect(textRect, flags, label->text());
-            if (bounds.width() > textWidth) {
-                flags = Qt::AlignCenter | Qt::TextWrapAnywhere;
-                bounds = metrics.boundingRect(textRect, flags, label->text());
-            }
-            // Measure again using the exact inner rectangle used by paintEvent.
-            const int innerWidth = qBound(1, bounds.width(), textWidth);
-            bounds = metrics.boundingRect(QRect(0, 0, innerWidth, budget), flags, label->text());
-            const int space = result.isEmpty() ? 0 : gap;
-            const qint64 needed = qint64(bounds.height()) + 2*SubtitlePreviewLabel::verticalPadding;
-            if (bounds.width() > innerWidth || needed > budget-height-space) continue;
-            result.append(CaptionSize{id, innerWidth+2*SubtitlePreviewLabel::horizontalPadding, int(needed), flags});
-            height += space + int(needed);
-        }
-        return height;
-    };
-    int used = fit(minFont, visiblePreviewIds, sizes);
-    QVector<quint64> selectedIds;
-    for (const auto &size : sizes) selectedIds.append(size.id);
-    int pixels = minFont;
-    QVector<CaptionSize> larger;
-    for (int candidate = preferredFont; candidate > minFont && !sizes.isEmpty(); --candidate) {
-        const int height = fit(candidate, selectedIds, larger);
-        if (larger.size() == sizes.size()) {
-            sizes.swap(larger);
-            used = height;
-            pixels = candidate;
-            break;
-        }
-    }
-    font.setPixelSize(pixels);
-    int y = area.top() + budget - used - qMin(10, budget-used);
-    QSet<quint64> displayed;
-    for (const auto &size : sizes) displayed.insert(size.id);
-    for (auto id : visiblePreviewIds)
-        if (!displayed.contains(id))
-            if (auto *label = previewLabels.value(id)) label->hide();
-    for (const auto &size : sizes) {
-        auto *label = static_cast<SubtitlePreviewLabel*>(previewLabels.value(size.id));
-        label->textFlags = size.flags;
-        if (label->font() != font) label->setFont(font);
-        label->setGeometry(area.x()+(area.width()-size.width)/2, y, size.width, size.height);
-        y += size.height+gap;
-        label->show();
-    }
-    previewOverflow->setVisible(sizes.size() < visiblePreviewIds.size());
 }
 
 void MainWindow::toggleFullscreen() {
     if(!fullscreenWindow && !videoReady())return;
-    hidePreviews();
     if(!fullscreenWindow) {
         fullscreenWindow=new QWidget(this,Qt::Window);
         fullscreenWindow->setObjectName("previewFullscreen");fullscreenWindow->setStyleSheet("background:black;");
@@ -900,7 +721,10 @@ void MainWindow::toggleFullscreen() {
         connect(restore,&QToolButton::clicked,this,&MainWindow::toggleFullscreen);
         ui->previewPanelLayout->removeWidget(ui->previewAspectContainer);
         layout->addWidget(ui->previewAspectContainer,1);
-        for(auto *label:previewLabels)label->setParent(fullscreenWindow,label->windowFlags());
+        if (auto *previewScreen = screen()) {
+            fullscreenWindow->setScreen(previewScreen);
+            fullscreenWindow->setGeometry(previewScreen->geometry());
+        }
         fullscreenWindow->showFullScreen();fullscreenWindow->setFocus();
     } else {
         auto *window=fullscreenWindow;fullscreenWindow=nullptr;
@@ -909,10 +733,8 @@ void MainWindow::toggleFullscreen() {
         ui->previewAspectContainer->setParent(ui->previewPanel);
         ui->previewPanelLayout->insertWidget(1,ui->previewAspectContainer,1);
         ui->previewAspectContainer->show();
-        for(auto *label:previewLabels)label->setParent(this,label->windowFlags());
         window->hide();window->deleteLater();
     }
-    QTimer::singleShot(0,this,[this]{positionSubtitle();});
 }
 
 void MainWindow::setupTimeline()
@@ -1104,8 +926,7 @@ void MainWindow::updatePlaybackUiState() {
         pendingRow = -1;
         pendingStart = -1;
         if(timingStatus)timingStatus->setText(tr("F1 記錄開始 / F2 建立字幕"));
-        if(player->error()!=QMediaPlayer::NoError)mediaTransition=true;
-        hidePreviews();
+        if (player->error() != QMediaPlayer::NoError) preview->clearFrame();
         if(fullscreenWindow)toggleFullscreen();
     }
     updateState();
@@ -1302,6 +1123,8 @@ bool MainWindow::exportSrtTo(const QString &path,QString &error) const {
 
 void MainWindow::applyVideoSource(const QString &path,qint64 position,bool resume) {
     settingSource=true;
+    player->setVideoSink(nullptr);
+    preview->replaceSink();
     resumeAfterRelink=resume;
     videoPath=path;restorePosition=path.isEmpty()?-1:position;previewRow=-1;pendingStart=-1;
     previewDirty=true;lookup.rebuild(subtitles,tracks);activeRow=-1;
@@ -1309,6 +1132,7 @@ void MainWindow::applyVideoSource(const QString &path,qint64 position,bool resum
     const QUrl source=!path.isEmpty() && QFileInfo::exists(path)?QUrl::fromLocalFile(path):QUrl();
     if(!source.isEmpty() && player->source()==source)player->setSource(QUrl());
     player->setSource(source);
+    player->setVideoSink(preview->videoSink());
     settingSource=false;
     previewDirty=true;
     updatePlaybackUiState();
@@ -1544,16 +1368,14 @@ void MainWindow::exportVideo() {
     QLabel help(tr("安裝含 libx264、AAC、libass 的 FFmpeg，加入 PATH 或指定位置。說明：doc/guide/README.md"));help.setWordWrap(true);layout.addRow(&help);
     QComboBox quality;quality.addItem(tr("高畫質"),exportQualityCrfs[0]);quality.addItem(tr("標準畫質"),exportQualityCrfs[1]);quality.addItem(tr("較小檔案"),exportQualityCrfs[2]);quality.setCurrentIndex(1);layout.addRow(tr("畫質"),&quality);
     QSpinBox font;font.setRange(12,96);font.setValue(36);layout.addRow(tr("字幕字級（1080p 基準）"),&font);
-    QCheckBox audio(tr("保留原始音訊（AAC）"));audio.setChecked(true);layout.addRow(&audio);
     QComboBox audioChoice;audioChoice.addItem(tr("自動選擇第一條有效音訊"),-1);
     layout.addRow(tr("音訊流"),&audioChoice);
-    connect(&audio,&QCheckBox::toggled,&audioChoice,&QComboBox::setEnabled);
     QPushButton readAudio(tr("讀取音軌"));layout.addRow(&readAudio);
     QLabel probeStatus(tr("讀取來源資訊後才能輸出"));probeStatus.setWordWrap(true);layout.addRow(&probeStatus);
     QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);buttons.button(QDialogButtonBox::Ok)->setText(tr("開始輸出"));layout.addRow(&buttons);
     connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     buttons.button(QDialogButtonBox::Ok)->setEnabled(false);
-    QFileInfo inspectedSource;
+    SourceFileSnapshot inspectedSource;
     connect(exporter,&VideoExporter::finished,&dialog,[&](bool ok,const QString &message){
         readAudio.setEnabled(true);if(!ok)probeStatus.setText(message);
     });
@@ -1562,8 +1384,9 @@ void MainWindow::exportVideo() {
         audioChoice.addItem(tr("無音訊／靜音"),-2);
         for(const auto &track:info.audioDetails)
             audioChoice.addItem(tr("串流 #%1 · %2 · %3").arg(track.index).arg(track.language,track.title),track.index);
-        inspectedSource=QFileInfo(videoPath);
+        inspectedSource=info.source;
         probeStatus.setText(info.audioDetails.isEmpty()?tr("來源沒有有效音訊，可輸出靜音影片"):tr("音軌來源：ffprobe；使用實際 stream index"));
+        if (!info.hasVideoDuration) probeStatus.setText(probeStatus.text()+tr("；來源影片流時長未知"));
         buttons.button(QDialogButtonBox::Ok)->setEnabled(true);
     });
     const auto inspectAudio=[&]{
@@ -1575,12 +1398,11 @@ void MainWindow::exportVideo() {
     connect(&executable,&QLineEdit::textChanged,&dialog,[&]{buttons.button(QDialogButtonBox::Ok)->setEnabled(false);if(exporter->busy())exporter->cancel();probeStatus.setText(tr("FFmpeg 位置已變更，請重新讀取音軌"));});
     QTimer::singleShot(0,&dialog,inspectAudio);
     if(dialog.exec()!=QDialog::Accepted){if(exporter->busy())exporter->cancel();return;}
-    const QFileInfo currentSource(videoPath);
-    if(currentSource.size()!=inspectedSource.size() || currentSource.lastModified()!=inspectedSource.lastModified()){
+    if (!inspectedSource.isValid() || VideoExporter::sourceSnapshot(videoPath) != inspectedSource) {
         QMessageBox::warning(this,tr("來源已變更"),tr("請重新開啟輸出設定並讀取音軌"));return;
     }
     preferences.setValue("export/ffmpeg",executable.text().trimmed());
-    ExportSettings s;s.source=videoPath;s.target=VideoExporter::normalizedTarget(target.text());s.protectedPaths=exportProtectedPaths.values();s.protectedPaths<<currentPath;s.executable=executable.text().trimmed();s.crf=quality.currentData().toInt();s.fontSize=font.value();s.audio=audio.isChecked();s.selectedAudioStream=audioChoice.currentData().toInt();s.duration=player->duration();
+    ExportSettings s;s.source=videoPath;s.target=VideoExporter::normalizedTarget(target.text());s.protectedPaths=exportProtectedPaths.values();s.protectedPaths<<currentPath;s.executable=executable.text().trimmed();s.crf=quality.currentData().toInt();s.fontSize=font.value();s.confirmedSource=inspectedSource;s.selectedAudioStream=audioChoice.currentData().toInt();s.duration=player->duration();
     // Exporter obtains dimensions and duration from ffprobe; preview readiness is only a UI guard.
     {auto check=s;check.overwrite=true;const auto error=VideoExporter::targetError(check);if(!error.isEmpty()){QMessageBox::warning(this,tr("無法輸出"),error);return;}}
     if(QFileInfo::exists(s.target)){if(QMessageBox::question(this,tr("覆寫確認"),tr("確認取代既有目標檔案？"))!=QMessageBox::Yes)return;s.overwrite=true;}

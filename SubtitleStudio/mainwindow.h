@@ -25,6 +25,8 @@ class MainWindow;
 }
 QT_END_NAMESPACE
 
+class VideoPreviewWidget;
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -73,16 +75,14 @@ private:
     friend struct PlayerChecks; friend struct Week2Checks;
     friend struct Week3Checks;
     friend struct Week4Checks;
-    QHash<quint64, QLabel*> previewLabels;
-    QVector<quint64> visiblePreviewIds;
     QSet<int> activeRows, previewRows;
     int previewFirst = -1;
     bool previewDirty = true;
     int updatePreviews(const QSet<int> &rows);
     QWidget *fullscreenWindow = nullptr;
+    VideoPreviewWidget *preview = nullptr;
     QLabel *previewOverflow = nullptr;
     void toggleFullscreen();
-    void hidePreviews();
     void setupEditingActions();
     void editSubtitle();
     void addSubtitleAt(qint64 time, quint64 track);
@@ -99,7 +99,6 @@ private:
     int previewRow = -1;
     qint64 dragStart = 0, dragEnd = 0;
     quint64 dragTrack = 1;
-    bool previewSuspended = false, mediaTransition = false;
     bool videoReady() const;
     void updatePlaybackUiState();
     void setupTimeline();
@@ -112,7 +111,6 @@ private:
     QLabel *timingStatus = nullptr;
     qint64 pendingStart = -1;
     bool eventFilter(QObject *watched, QEvent *event) override;
-    void positionSubtitle();
     void setupPlayer();
     void openVideo();
     void syncPosition(qint64 position);

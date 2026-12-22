@@ -8,7 +8,8 @@
 #include <QMessageBox>
 #include <QAbstractButton>
 #include <QLabel>
-#include <QVideoWidget>
+#include "videopreviewwidget.h"
+#include "aspectratiowidget.h"
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QDebug>
@@ -46,13 +47,17 @@ static void run() {
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs); QTimer::singleShot(20, qApp, [] {auto *dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());check(dialog,"SRT file dialog");dialog->reject();}); w.importFile(); check(w.subtitles[0].text=="changed","import cancel");
     w.subtitles[0].text = QString::fromUtf8("長字幕 English 日本語\n第二行 English 日本語");
     w.refreshTable(); w.syncPosition(500); QApplication::processEvents();
-    auto *preview = w.previewLabels.value(w.subtitles[0].id);
-    auto *video = w.findChild<QVideoWidget*>();
-    for (const QSize size : {QSize(760,640), QSize(1400,1000)}) {
-        w.resize(size); QApplication::processEvents();
-        check(preview&&!preview->isHidden()
-            &&QRect(video->mapToGlobal(QPoint()),video->size()).contains(preview->geometry()),"multiline subtitle resize bounds");
+    for (const auto &bounds : {QRect(0, 0, 320, 180), QRect(0, 0, 900, 506)}) {
+        for (const auto &source : {QSize(720, 1280), QSize(640, 480), QSize(1280, 720)}) {
+            const auto fit = AspectRatioWidget::fitRect(bounds, source);
+            const auto layout = VideoPreviewWidget::layoutCaptions(fit, w.font(), w.preview->captions());
+            check(bounds.contains(fit) && !layout.overflow && layout.boxes.size() == 1,
+                  "portrait, 4:3 and 16:9 previews fit in logical coordinates");
+            check(fit.contains(layout.boxes.first().rect), "Unicode multiline caption is contained");
+        }
     }
+    check(w.preview->videoRect().isEmpty() && w.preview->captionLayout().boxes.isEmpty(),
+          "no video means no painted captions");
     table->item(0,3)->setText("changed");
     w.currentPath=dir.filePath("saved.ssp"); answer(QMessageBox::Save); check(w.confirmChanges()&&!w.modified,"confirm save success");
     StudioProject saved;check(ProjectFile::load(w.currentPath,saved,error)&&saved.cues[0].text=="changed","saved project data");loaded=saved.cues;

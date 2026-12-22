@@ -16,7 +16,9 @@
 #include <QThread>
 #include <QTimer>
 #include <QPointer>
-#include <QVideoWidget>
+#include "videopreviewwidget.h"
+#include "trackcolor.h"
+#include <QFontMetrics>
 #include <QVideoSink>
 #include <QMessageBox>
 #include <QPushButton>
@@ -47,6 +49,7 @@ static void run(){
  auto *t=w.timeline;auto *table=w.findChild<QTableWidget*>("subtitleTable");
  w.player->setSource(QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4")));
  check(waitFor([&]{return w.videoReady()&&w.player->isSeekable();}),"video loaded");w.player->pause();
+ check(waitFor([&]{return !w.preview->videoRect().isEmpty();}),"first frame converted");
  auto seed=[&]{w.seek(0);w.subtitles={{1,1000,3000,"move",1},{2,5000,6000,"anchor",second}};w.refreshTable();w.modified=false;t->setZoom(10);t->setSnapping(false);t->horizontalScrollBar()->setValue(0);t->verticalScrollBar()->setValue(0);t->setPosition(0);};
  // The same pending-seek cleanup applies to release, focus loss and source changes.
  {
@@ -80,10 +83,6 @@ static void run(){
     }
  }
  seed();w.seek(1500);
- QEvent deactivate(QEvent::ApplicationDeactivate);QApplication::sendEvent(qApp,&deactivate);
- check(w.previewLabels.value(w.subtitles[0].id)->isHidden(),"overlay hides while application inactive");
- QEvent activate(QEvent::ApplicationActivate);QApplication::sendEvent(qApp,&activate);
- check(!w.previewLabels.value(w.subtitles[0].id)->isHidden(),"overlay restores with application");
  w.move(w.pos()+QPoint(20,10));QApplication::processEvents();
  seed();auto r=t->cueRect(0);drag(t,r.center(),r.center()+QPoint(50,0));
  check(w.subtitles[0].startMs==1500&&w.subtitles[0].endMs==3500&&w.modified,"horizontal drag preserves length and commits");
@@ -180,59 +179,67 @@ static void run(){
  seed();table->selectRow(0);w.addTrack();check(w.findChild<QComboBox*>("trackSelector")->currentData().toULongLong()==1,"adding track preserves current editing track");w.tracks.resize(2);w.refreshTracks();
  seed();w.subtitles[1].startMs=1500;w.subtitles[1].endMs=2500;w.refreshTable();
  table->item(0,3)->setText("top edited");w.syncPosition(2000);
- check(w.findChild<QLabel*>("currentSubtitle")->text()=="top edited","cell edit preserves track priority in rebuilt lookup");
+ check(w.preview->captions().value(0).text=="top edited","cell edit preserves track priority in rebuilt lookup");
  check(w.moveTrack(second,-1),"raise lower track");w.syncPosition(2000);
- check(w.findChild<QLabel*>("currentSubtitle")->text()=="anchor","window preview follows track reorder");
+ check(w.preview->captions().value(0).text=="anchor","window preview follows track reorder");
  check(w.moveTrack(second,1),"restore priority");
  w.subtitles={{1,1000,3000,"bottom",second},
               {2,1000,3000,"Top subtitle 中文 日本語 with several words\nSecond line",1}};
  w.refreshTable();
- auto *video=w.findChild<QVideoWidget*>("videoWidget");
+ auto *video=w.preview;
+ auto *sink=video->videoSink();
  auto *overflow=w.findChild<QLabel*>("previewOverflow");
- auto checkOverlay=[&] {
+ auto checkPreview=[&] {
     w.syncPosition(2000);
-    w.positionSubtitle();
-    const QRect fit=AspectRatioWidget::fitRect(QRect(video->mapToGlobal(QPoint()),video->size()),
-                                               video->videoSink()->videoSize());
-    auto *lower=w.previewLabels.value(w.subtitles[0].id);
-    auto *upper=w.previewLabels.value(w.subtitles[1].id);
-    check(upper&&lower&&!upper->isHidden()&&!lower->isHidden(),"both preview labels fit");
-    check(fit.contains(upper->geometry())&&fit.contains(lower->geometry())
-          &&upper->geometry().bottom()<lower->geometry().top(),"Fit bounds and track order");
-    check(lower->width()<upper->width() && lower->width() <= fit.width()*9/10
-          && upper->width() <= fit.width()*9/10, "individual text widths and Fit 90 percent cap");
-    check(lower->width()<=lower->fontMetrics().horizontalAdvance(lower->text())+22,
-          "short caption frame follows text plus padding");
-    check(qAbs(lower->geometry().center().x()-fit.center().x())<=1
-          &&qAbs(upper->geometry().center().x()-fit.center().x())<=1,"captions centered independently");
-    check(upper->height()>upper->fontMetrics().height()&&upper->font().pixelSize()>=10,
-          "multiline text and minimum size retained");
+    const auto fit=video->videoRect();
+    const auto &layout=video->captionLayout();
+    check(!fit.isEmpty() && video->rect().contains(fit) && layout.boxes.size()==2,
+          "both captions fit in the local video rectangle");
+    const auto &upper=layout.boxes[0];
+    const auto &lower=layout.boxes[1];
+    check(upper.caption.text==w.subtitles[1].text && lower.caption.text==w.subtitles[0].text
+          && upper.caption.color==subtitleTrackColor(1) && lower.caption.color==subtitleTrackColor(second),
+          "track priority and individual outline colors");
+    check(fit.contains(upper.rect) && fit.contains(lower.rect) && upper.rect.bottom()<lower.rect.top(),
+          "Fit bounds and caption order");
+    const QFontMetrics metrics(layout.font);
+    check(lower.rect.width()<upper.rect.width() && upper.rect.width()<=fit.width()*9/10
+          && lower.rect.width()<=metrics.horizontalAdvance(lower.caption.text)+22,
+          "individual text widths and Fit 90 percent cap");
+    check(qAbs(lower.rect.center().x()-fit.center().x())<=1
+          && qAbs(upper.rect.center().x()-fit.center().x())<=1,"captions centered independently");
+    check(upper.rect.height()>metrics.height() && layout.font.pixelSize()>=10,
+          "multiline text and minimum logical font size retained");
  };
- w.resize(1120,820);QApplication::processEvents();checkOverlay();
- w.toggleFullscreen();QApplication::processEvents();checkOverlay();
+ w.resize(1120,820);QApplication::processEvents();checkPreview();
+ w.toggleFullscreen();QApplication::processEvents();checkPreview();
+ check(w.fullscreenWindow && video->window()==w.fullscreenWindow && !video->isWindow()
+       && video->videoSink()==sink,"fullscreen reuses the child preview and sink");
  w.toggleFullscreen();QApplication::processEvents();
- w.resize(900,680);QApplication::processEvents();checkOverlay();
+ w.resize(900,680);QApplication::processEvents();checkPreview();
+ const auto localFit=video->videoRect();
+ w.move(QPoint(-900, 120));QApplication::processEvents();
+ check(video->videoRect()==localFit,"desktop position does not affect logical Fit geometry");
  w.subtitles[0].text=QString("Line\n").repeated(500)+"Last";
  w.refreshTable();w.syncPosition(2000);
- check(!w.previewLabels.value(w.subtitles[1].id)->isHidden()
-       &&w.previewLabels.value(w.subtitles[0].id)->isHidden()&&!overflow->isHidden(),
-       "oversized lower track is hidden with an overflow notice");
+ check(video->captionLayout().boxes.size()==1
+       && video->captionLayout().boxes[0].caption.color==subtitleTrackColor(1) && !overflow->isHidden(),
+       "oversized lower track is omitted with an overflow notice");
  w.subtitles[0].text="short";
  w.subtitles[1].text=QString("Line\n").repeated(500)+"Last";
  w.refreshTable();w.syncPosition(2000);
- check(w.previewLabels.value(w.subtitles[1].id)->isHidden()
-       &&!w.previewLabels.value(w.subtitles[0].id)->isHidden()&&!overflow->isHidden(),
+ check(video->captionLayout().boxes.size()==1
+       && video->captionLayout().boxes[0].caption.text=="short" && !overflow->isHidden(),
        "oversized upper track does not block short lower caption");
  w.subtitles[1].text=QString::fromUtf8("長字幕 English 日本語 ").repeated(10);
- w.refreshTable();checkOverlay();
+ w.refreshTable();checkPreview();
  w.subtitles={{1,1000,2000,"first",1},{2,2000,3000,"later",1}};
  w.refreshTable();w.syncPosition(1500);
- QPointer<QLabel> reusable=w.previewLabels.value(w.subtitles[0].id);
- check(!reusable.isNull(),"first cue has an overlay");
+ check(video->captions().value(0).text=="first","first cue is selected");
  w.syncPosition(2500);
- check(w.previewLabels.value(w.subtitles[1].id)==reusable.data(),"inactive widget reused by the next cue");
+ check(video->captions().value(0).text=="later","later cue replaces the first");
  w.subtitles.clear();w.refreshTable();
- check(reusable.isNull()&&w.previewLabels.isEmpty(),"removing cues releases overlays");
+ check(video->captions().isEmpty() && video->captionLayout().boxes.isEmpty(),"removing cues clears paint state");
  seed();table->item(0,4)->setData(Qt::UserRole,QVariant::fromValue(second));check(w.subtitles[0].trackId==second&&t->lanes[0]==1,"table track edit updates timeline");
  w.subtitles=cues;w.refreshTable();
  QTimer::singleShot(10,&w,[]{auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box,"delete confirmation");box->button(QMessageBox::Cancel)->click();});

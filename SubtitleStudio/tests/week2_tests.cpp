@@ -10,8 +10,9 @@
 #include "mainwindow.h"
 #include <QApplication>
 #include <QMediaPlayer>
-#include <QVideoWidget>
+#include "videopreviewwidget.h"
 #include <QVideoSink>
+#include <QPointer>
 #include <QVideoFrame>
 #include <QTableWidget>
 #include <QLabel>
@@ -40,20 +41,16 @@ struct Week2Checks {
         w.subtitles = cues; w.refreshTable();
         auto *table = w.findChild<QTableWidget*>("subtitleTable");
         w.syncPosition(2500);
-        auto *label=w.previewLabels.value(w.subtitles[1].id);
-        check(label->text() == "short" && w.activeRow == 1, "preview highlight");
-        w.syncPosition(5500); check(label->isHidden() && w.activeRow == -1, "gap clears");
+        auto *video = w.preview;
+        check(video->captions().value(0).text == "short" && w.activeRow == 1, "preview highlight");
+        w.syncPosition(5500); check(video->captions().isEmpty() && w.activeRow == -1, "gap clears");
         auto *unchangedCell = table->item(0, 3);
         table->item(1, 3)->setText("edited");
         check(table->item(0, 3) == unchangedCell, "edit preserves table items"); w.syncPosition(2500);
-        check(label->text() == "edited", "edit rebuild");
-        auto *video = w.findChild<QVideoWidget*>();
-        QApplication::processEvents();
-        check(video->sizePolicy().horizontalPolicy() == QSizePolicy::Ignored && video->aspectRatioMode() == Qt::KeepAspectRatio, "video fits layout");
-        check(label->isWindow() && QRect(video->mapToGlobal(QPoint()), video->size()).contains(label->geometry()), "subtitle overlays video");
-        check(label->width() < video->width(), "subtitle border fits text");
-        w.resize(900, 700); QApplication::processEvents();
-        check(QRect(video->mapToGlobal(QPoint()), video->size()).contains(label->geometry()), "overlay follows resize");
+        check(video->captions().value(0).text == "edited", "edit rebuild");
+        check(!video->isWindow() && video->window() == &w, "preview is an ordinary child");
+        check(video->sizePolicy().horizontalPolicy() == QSizePolicy::Ignored, "preview follows layout sizing");
+        check(video->captionLayout().boxes.isEmpty(), "empty video paints no captions");
         table->setCurrentCell(1, 3); table->editItem(table->item(1, 3));
         QApplication::processEvents();
         auto *editor = table->findChild<QLineEdit*>();
@@ -68,14 +65,18 @@ struct Week2Checks {
         check(table->item(1, 3)->text() == "cursor test" && table->findChild<QLineEdit*>() == editor, "commit keeps editor alive");
         table->closePersistentEditor(table->item(1, 3));
         int frames = 0;
-        QObject::connect(w.findChild<QVideoWidget*>()->videoSink(), &QVideoSink::videoFrameChanged,
+        w.applyVideoSource(videoPath);
+        QObject::connect(video->videoSink(), &QVideoSink::videoFrameChanged,
             &w, [&](const QVideoFrame &f) { if (f.isValid()) ++frames; });
-        w.player->setSource(QUrl::fromLocalFile(videoPath));
         check(waitFor([&] { return w.player->duration() > 0 && w.player->isSeekable(); }), "load local video");
         w.player->play();
         check(waitFor([&] { return w.player->position() >= 1100 && frames > 0; }), "actual decoding and playback position");
         w.player->pause(); w.seek(2500);
-        check(waitFor([&] { return w.activeRow == 1; }), "paused seek sync");
+        check(waitFor([&] { return w.activeRow == 1 && !video->videoRect().isEmpty(); }), "paused seek sync");
+        table->item(1, 3)->setText("paused edit");
+        check(video->captionLayout().boxes.value(0).caption.text == "paused edit",
+              "caption layout updates while playback is paused");
+
         w.findChild<QSlider*>("positionSlider")->setValue(1500);
         check(w.player->position() == 1500 && w.activeRow == 0, "slider seek backward");
         w.findChild<QSlider*>("volumeSlider")->setValue(25);
@@ -86,16 +87,18 @@ struct Week2Checks {
         table->cellClicked(0, 3); table->cellDoubleClicked(0, 3);
         check(!w.clickTimer->isActive() && w.player->position() == before, "double click cancels seek");
         w.findChild<QPushButton*>("stopButton")->click();
-        check(waitFor([&] { return w.player->position() == 0 && w.activeRow == -1; }), "stop clears at zero");
+        check(waitFor([&] { return w.player->position() == 0 && w.activeRow == -1 && video->videoRect().isEmpty(); }), "stop clears at zero");
         const int previousFrames = frames;
         table->cellClicked(0, 3);
         check(waitFor([&] { return w.player->playbackState() == QMediaPlayer::PausedState && w.player->position() == 1000 && frames > previousFrames; }), "stopped click decodes target frame while paused");
         QString loadError;
         check(SrtFileHandler::load(QFileInfo(videoPath).dir().filePath("sample-baseline.srt"), w.subtitles, loadError), "load reported sample");
         w.refreshTable(); w.seek(1500);
-        label=w.previewLabels.value(w.subtitles[0].id);
-        check(waitFor([&] { return label->isVisible() && label->text() == w.subtitles[0].text; }), "sample first subtitle visible");
-        check(label->windowFlags().testFlag(Qt::WindowTransparentForInput) && label->testAttribute(Qt::WA_TranslucentBackground), "native overlay configuration");
+        check(waitFor([&] { return video->captionLayout().boxes.value(0).caption.text == w.subtitles[0].text; }),
+              "sample first subtitle visible");
+        const QRect fit = video->videoRect();
+        const auto box = video->captionLayout().boxes.first().rect;
+        check(fit.contains(box) && box.width() < fit.width(), "caption border follows text inside the video");
         const QString capture = qEnvironmentVariable("WEEK2_CAPTURE");
         if (!capture.isEmpty()) {
             w.activateWindow();
@@ -103,13 +106,16 @@ struct Week2Checks {
             waitFor([&] { return delay.elapsed() >= 600; });
             w.screen()->grabWindow(0, w.x(), w.y(), w.width(), w.height()).save(capture);
         }
-        w.showMinimized(); QApplication::processEvents(); check(label->isHidden(), "overlay hides on minimize");
-        w.showNormal(); QApplication::processEvents(); check(label->isVisible(), "overlay restores");
+        w.showMinimized(); QApplication::processEvents(); check(w.isMinimized() && video->window() == &w, "preview remains owned when minimized");
+        w.showNormal(); QApplication::processEvents(); check(video->isVisible() && !video->captionLayout().boxes.isEmpty(), "preview restores");
         // 實際開啟格式警告及未儲存提示；自動關閉以免測試等待使用者，不寫入檔案。
         auto dismissDialog = [&](bool cancel) {
             QTimer::singleShot(100, &w, [&, cancel] {
                 auto *box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
                 check(box, "expected modal message");
+                check(video->window() == &w && !video->isWindow() && !video->windowHandle()
+                      && !video->captionLayout().boxes.isEmpty(), "live captions remain clipped to the parent behind the modal");
+
                 check(box->palette().color(QPalette::Window).lightness() < 100, "dark system dialog background");
                 for (auto *text : box->findChildren<QLabel*>())
                     check(text->palette().color(QPalette::WindowText).lightness() > 180, "dark system dialog text");
@@ -122,8 +128,14 @@ struct Week2Checks {
         check(table->item(0, 2)->text() == "00:00:03,250", "invalid edit restored");
         w.modified = true; dismissDialog(true);
         check(!w.confirmChanges(), "unsaved cancel preserves document");
-        w.hide(); QApplication::processEvents(); check(label->isHidden(), "overlay hides with owner");
-        w.subtitles.clear(); w.refreshTable(); check(w.previewLabels.isEmpty(), "delete rebuild releases overlays");
+        QPointer<QVideoSink> oldSink = video->videoSink();
+        w.applyVideoSource(QString());
+        QApplication::processEvents();
+        check(video->videoRect().isEmpty() && oldSink.isNull(),
+              "source change retires the previous sink and its queued frames");
+        w.hide(); QApplication::processEvents(); check(!video->isVisible(), "preview hides with its parent");
+        w.subtitles.clear(); w.refreshTable(); check(video->captions().isEmpty(), "deleting cues clears preview state");
+
         qInfo() << "PASS Week2: index, overlaps, gaps, editing, decoded frames, play/pause/seek/stop, click isolation";
     }
 };

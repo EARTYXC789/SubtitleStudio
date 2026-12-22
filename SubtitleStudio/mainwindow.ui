@@ -17,7 +17,7 @@
       </size>
     </property>
     <property name="windowTitle">
-      <string>Subtitle Studio v2.0.2-beta</string>
+      <string>Subtitle Studio v2.0.3-beta</string>
     </property>
     <property name="styleSheet">
       <string>QMainWindow, QWidget#centralwidget { background: #191e26; }
@@ -46,7 +46,6 @@ QLabel#previewSymbol {
     border-radius: 24px; font-size: 19px;
 }
 QLabel#previewMessage { color: #e6edf8; font-size: 15px; font-weight: 600; }
-QLabel#currentSubtitle { background: #263244; border-radius: 5px; color: #c3cfdf; }
 QLabel#playbackTime { color: #c3cfdf; font-family: "Consolas"; }
 QSlider::groove:horizontal { height: 4px; background: #46556a; border-radius: 2px; }
 QSlider::handle:horizontal { width: 12px; margin: -4px 0; border-radius: 6px; background: #275cc2; }
@@ -347,22 +346,6 @@ QStatusBar { background: #202733; color: #b6c6db; }</string>
                         </item>
                       </layout>
                     </widget>
-                  </widget>
-                </item>
-                <item>
-                  <widget class="QLabel" name="currentSubtitle">
-                    <property name="text">
-                      <string>目前無字幕</string>
-                    </property>
-                    <property name="alignment">
-                      <set>Qt::AlignCenter</set>
-                    </property>
-                    <property name="minimumSize">
-                      <size>
-                        <width>0</width>
-                        <height>26</height>
-                      </size>
-                    </property>
                   </widget>
                 </item>
                 <item>

@@ -2,6 +2,7 @@
 #include "mainwindow.h"
 #include "timelinewidget.h"
 #include <QApplication>
+#include "videopreviewwidget.h"
 #include <QMediaPlayer>
 #include <QTableWidget>
 #include <QLabel>
@@ -55,9 +56,9 @@ static void run(const QString &path) {
     QApplication::sendEvent(w.timeline->viewport(), &release);
     check(table->currentRow() == 0 && w.timeline->selected.contains(0) && w.player->position() == 1700, "actual timeline click selects and seeks");
     w.timeline->seekRequested(2500); check(w.player->position() == 2500, "timeline seeks player");
-    w.syncPosition(1250); check(w.findChild<QLabel*>("currentSubtitle")->text() == w.subtitles[2].text, "preview after creation");
+    w.syncPosition(1250); check(w.preview->captions().value(0).text == w.subtitles[2].text, "preview after creation");
     check(w.shiftTimes(5000, false, error), "shift after creation"); w.syncPosition(1250);
-    check(w.findChild<QLabel*>("currentSubtitle")->isHidden(), "shift refreshes preview lookup");
+    check(w.preview->captions().isEmpty(), "shift refreshes preview lookup");
     w.timeline->grab().save(QCoreApplication::applicationDirPath() + "/week3-timeline.png");
     w.modified = false; w.hide();
     qInfo() << "PASS Week3: atomic shifts, scope, 24h, overflow, F1/F2 validation and editing, timeline selection/seek/scroll, preview";

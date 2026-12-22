@@ -1,4 +1,4 @@
-# 架構與資料流 — v2.0.2-beta
+# 架構與資料流 — v2.0.3-beta
 
 MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<SubtitleTrack>`、穩定 ID 配置器、專案路徑與影片來源。表格、時間軸、預覽和查找索引皆由此模型更新；表格不開啟排序。`StudioProject` 是儲存／載入邊界的值物件，不是第二份持續同步的編輯模型。
 
@@ -12,7 +12,7 @@ MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<Subtitl
 | QUndoStack / EditCommand | 最多 200 筆受影響資料命令，Clean State 與標題星號 |
 | SubtitleLookup | 保留單筆查找；findAll 使用排序事件與活動集合，連續播放增量更新，向後跳轉重新掃描事件 |
 | TimelineWidget | 只讀模型；可見範圍繪圖、暫時拖曳提案、放開後發出單次編輯請求 |
-| SubtitlePreviewLabel | 穩定字幕 ID 對應的透明工具窗快取，依影片 Fit 區域定位，Track ID 決定外框顏色 |
+| VideoPreviewWidget | 以 QVideoSink 接收影格，快取 QImage；以 QPainter 在同一子元件繪製影片、字幕文字及軌道色外框 |
 
 ## 持久化與文件切換
 
@@ -52,9 +52,11 @@ QObject 子物件由 parent 擁有，延遲 callback 帶 this context。正式�
 
 ## v1.5 預覽與直接編輯
 
-findAll 回傳全部活動列，同時起訖事件先結束再開始，遵守半開區間。MainWindow 按軌道與同軌優先順序排列，拖曳時以提案覆寫單筆時間與軌道。previewLabels 以穩定 ID 延遲建立，離開活動區間後可重用，最多保留八個閒置工具窗。刪除字幕時釋放對應視窗，文字相同時沿用原值。一般預覽與全螢幕以相同的 Fit 矩形、字型和換行規則量測及繪製字幕。在 10 邏輯像素下找出可完整顯示的優先字幕，有餘裕時一併放大，隱藏其餘字幕並顯示提示。trackcolor.hpp 共用配色。currentSubtitle 提供隱藏的相容狀態標籤。
+findAll 回傳全部活動列，同時起訖事件先結束再開始，遵守半開區間。MainWindow 按軌道與同軌優先順序排列，拖曳時以提案覆寫單筆時間與軌道，將有序文字及 trackcolor.h 的配色交給 VideoPreviewWidget。QPainter 使用同一個區域邏輯座標繪製影格、文字和外框，並裁切至保持顯示長寬比的 Fit 矩形。在 10 邏輯像素下找出可完整顯示的字幕，有餘裕時一併放大，略過剩餘字幕並顯示提示。有畫面時，已暫停的影片可因文字變更單獨重排字幕。
 
-全螢幕將原 previewAspectContainer 暫移到主視窗擁有的獨立 QWidget；原 videoSurface、QVideoWidget、QMediaPlayer 與音訊輸出均保留。字幕工具窗暫改 owner。返回時插回 previewPanelLayout 原位置，轉回 owner，視窗 deleteLater；關閉事件／Esc 都走同一還原入口，主編輯視窗狀態不變。
+全螢幕將原 previewAspectContainer 移到目前螢幕的全螢幕容器；沿用同一個影片子元件、QVideoSink、QMediaPlayer 與音訊輸出。返回時插回 previewPanelLayout，關閉事件與 Esc 共用還原入口。預覽跟隨 QWidget 的裁切與視窗堆疊，跨螢幕不需換算字幕桌面位置或手動乘 DPI 比例。
+
+QVideoSink 的信箱保留最新待轉影格。轉換執行緒每次處理一張，GUI 保留最近完成的 QImage，轉換成功後由更新事件觸發重繪。Qt 6.5–6.7 的 RHI 紋理須在 GUI 執行緒轉換。依 Qt 版本處理已套用的旋轉、鏡像及掃描方向，再以 viewport 裁去儲存邊界。顯示比例依後端回報的影格幾何；Qt FFmpeg 後端會先換算像素長寬比。停止播放清除快取及待轉影格；換片重建 sink 並排除舊轉換結果。
 
 時間軸只發出 selectionRequested、editRequested、contextRequested 與原 cueEditRequested；MainWindow 統一執行文件命令。選取依穩定 ID 在表格刷新後恢復。剪貼簿使用帶版本的 JSON MIME，另附純文字供外部複製；驗證格式、時間與文字後才允許貼上。剪貼簿更新時計算最晚結束時間與軌道跨度，目的軌道不足時整批拒絕。保存相對起訖與相對軌道次序，貼上配置新 ID，以單次 append／按 ID 移除實作一筆命令；分割保存一筆原字幕與兩筆新字幕，不複製整份專案。原生文字元件透過 ShortcutOverride 保有 Delete、Ctrl+C/X/V/Z/Y。
 
@@ -140,3 +142,11 @@ remains and provides machine-readable progress. Metadata has a 30-second bound;
 encoding/decode restart a finite 120–900-second inactivity budget only when timestamps
 advance. Selection, inspection, generation, process and submission still require runtime
 acceptance; no tests, probes or decodes were executed during this change.
+
+## v2.0.3-beta 輸出時間與來源檢查
+
+輸出設定保存探測前後一致的來源快照。快照包含有效路徑、檔案身分、大小與修改時間。輸出起始時比對使用者確認的快照，並在探測後、啟動編碼、編碼完成、解碼完成和發布前再次檢查。QSaveFile 路徑在分批複製結束後檢查來源與目標。單一音訊選擇解析為 FFmpeg 絕對串流索引，靜音使用 -an。
+
+QMediaPlayer 位置和整份專案的字幕時間使用來源相對毫秒。FFmpeg 透過 copyts/start_at_zero 對輸入一次套用容器起點平移，ASS 直接沿用編輯器時間。已知的影片流起點及時長才用來設定字幕輸出上界；容器時長只估算進度。當 duration 缺失，可讀取 duration_ts 與有效 time_base，否則明確將影片流時長標為未知。音訊時長獨立驗證。VFR 以 passthrough 保留時間戳，完整錯誤即停的解碼階段比對編碼影格數。
+
+新增 videopreviewwidget.h/.cpp。Qt Designer 保留原主要版面，移除舊 currentSubtitle 標籤。CMake 的 STUDIO_WINDOW_SOURCES 讓所有視窗測試共用新元件，qmake 同列新標頭及實作。預覽使用 Qt Widgets 與 Multimedia。

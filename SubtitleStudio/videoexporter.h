@@ -17,29 +17,41 @@ struct ExportAudioInfo {
     qint64 start = 0, duration = 0;
     bool hasStart = false, hasDuration = false;
 };
+struct SourceFileSnapshot {
+    QString path, identity;
+    qint64 size = -1;
+    QDateTime modified;
+    bool isValid() const { return !path.isEmpty() && !identity.isEmpty() && size >= 0 && modified.isValid(); }
+    bool operator==(const SourceFileSnapshot &other) const {
+        return path == other.path && identity == other.identity && size == other.size
+            && modified == other.modified;
+    }
+    bool operator!=(const SourceFileSnapshot &other) const { return !(*this == other); }
+};
 struct ExportMediaInfo {
     QSize resolution;
-    qint64 duration = 0;
+    qint64 duration = 0, containerDuration = 0;
     int videoStream = -1;
     QVector<int> audioStreams;
     QVector<ExportAudioInfo> audioDetails;
     qint64 origin = 0, videoStart = 0;
-    bool hasVideoStart = false, hasVideoDuration = false;
+    bool hasOrigin = false, hasVideoStart = false, hasVideoDuration = false;
     double displayAspect = 0;
+    SourceFileSnapshot source;
 };
 inline constexpr int exportQualityCrfs[] = {18,23,28};
 struct ExportSettings {
     QString source, target, executable;
     QStringList protectedPaths;
     QSize resolution;
-    qint64 duration = 0;
+    qint64 duration = 0, videoEnd = 0;
+    SourceFileSnapshot confirmedSource;
     // -1 auto; -2 mute; nonnegative values are absolute ffprobe stream indices.
     int selectedAudioStream = -1;
-    qint64 timelineOrigin = 0;
     int videoStream = 0, audioStream = -1;
     double displayAspect = 0;
     int crf = exportQualityCrfs[1], fontSize = 36; // font size at 1080p
-    bool audio = true, overwrite = false;
+    bool overwrite = false;
 };
 class VideoExporter : public QObject {
     Q_OBJECT
@@ -58,6 +70,7 @@ public:
     static QString normalizedTarget(const QString &);
     static QString targetError(const ExportSettings &);
     static bool sameFile(const QString &, const QString &);
+    static SourceFileSnapshot sourceSnapshot(const QString &path);
     static QString ass(const QVector<SubtitleItem> &, const QVector<SubtitleTrack> &, const ExportSettings &, QString &error, const std::atomic_bool *cancel = nullptr);
     static QStringList arguments(const ExportSettings &, const QString &output);
     static int progressValue(const QByteArray &, qint64);
@@ -79,9 +92,11 @@ private:
     Stage stage = Stage::Encoders;
     int lastProgress = 0;
     qint64 lastProcessTime = -1;
+    qint64 processFrames = -1, encodedFrames = -1;
     void reportProgress(int);
     ExportSettings settings;
     ExportMediaInfo sourceMedia;
+    SourceFileSnapshot probedSource;
     bool inspectionOnly = false;
     QVector<SubtitleItem> cueSnapshot;
     QVector<SubtitleTrack> trackSnapshot;
@@ -95,7 +110,10 @@ private:
     bool targetUnchanged() const;
     void prepareSubtitles();
     void processFinished(int, QProcess::ExitStatus);
-    void commitOutput();
+    enum class CommitMode { Automatic, AtomicReplace, SaveFile };
+    void commitOutput(CommitMode mode = CommitMode::Automatic);
+    bool sourceUnchanged() const;
+    QString successMessage() const;
     void consumeOutput();
     QString tempOutput;
     QByteArray diagnostics, pending, capabilities;
