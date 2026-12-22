@@ -3,7 +3,7 @@
 #include <QScreen>
 #include <QMessageBox>
 #include <QPalette>
-#include "srtfilehandler.hpp"
+#include "srtfilehandler.h"
 #include <QLineEdit>
 #include <QSlider>
 #include <QAudioOutput>

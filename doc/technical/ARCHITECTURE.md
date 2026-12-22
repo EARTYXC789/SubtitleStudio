@@ -1,4 +1,4 @@
-# 架構與資料流 — v2.0.0-beta
+# 架構與資料流 — v2.0.1-beta
 
 MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<SubtitleTrack>`、穩定 ID 配置器、專案路徑與影片來源。表格、時間軸、預覽和查找索引皆由此模型更新；表格不開啟排序。`StudioProject` 是儲存／載入邊界的值物件，不是第二份持續同步的編輯模型。
 
@@ -85,3 +85,35 @@ are never included. QSaveFile copies the validated MP4 in event-loop chunks and
 commits atomically; direct-write fallback is disabled. Failure/cancellation retains
 existing targets. Success requires normal process exit, MP4 header and commit.
 No runtime verification was performed for this release.
+
+## v2.0.1-beta architecture
+
+The exporter state enum separates source probe, encoders, filters, subtitle worker,
+encoding, output probe, decode and commit. All subprocesses use argv and asynchronous
+QProcess; discovery/probes have watchdogs, encoding and decode remain cancellable.
+A per-job QThread captures immutable model/settings snapshots, constructs QTextLayout
+without QWidget access and writes ASS. Shared atomic cancellation is checked during
+text and event traversal. The owner waits for worker teardown only during destruction;
+normal close cancels first and asks the user to close again after cleanup.
+
+Sweep events cost O(n log n) to sort, then O(log a) per active-set update and O(a)
+per visible arrangement; no full n-cue scan occurs at each interval. Work proportional
+to actual simultaneous text remains necessary. Adjacent identical positions are merged.
+SubtitlePriorityBefore defines top-track/latest-start/later-row ordering for preview
+and output. ASS quantization and Qt/libass typography differences remain documented.
+
+Header map: subtitleitem.hpp + subtitletrack.hpp + subtitletimepolicy.hpp → subtitlemodel.h;
+subtitleitem.cpp → subtitlemodel.cpp; subtitlelookup.hpp → subtitlelookup.h/.cpp;
+projectfile.hpp → projectfile.h/.cpp; srtfilehandler.hpp → srtfilehandler.h;
+trackcolor.hpp → trackcolor.h; version.hpp → version.h; editcommand.hpp → anonymous
+namespace in mainwindow.cpp. Existing four .h modules stay separate. Total: 13 → 10.
+CMake shares STUDIO_CORE_SOURCES and STUDIO_WINDOW_SOURCES across app/tests; qmake
+lists the equivalent translation units. No additional Qt modules are required.
+
+New output paths use Windows no-replace MoveFileExW or POSIX link/unlink on the same
+filesystem. Confirmed replacement uses QSaveFile with direct-write fallback disabled.
+Parent canonical path, file size/mtime, symlinks and protected file identities are checked.
+These checks are not a general defense against an adversary concurrently replacing an
+entire writable directory tree; callers should use a trusted output directory.
+Verification is implemented as ffprobe packet/container metadata checks plus an FFmpeg
+error-fatal decode pass, not a header-only claim; none were run during development.

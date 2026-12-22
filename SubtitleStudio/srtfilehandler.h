@@ -1,5 +1,5 @@
 #pragma once
-#include "subtitleitem.hpp"
+#include "subtitlemodel.h"
 #include <QVector>
 
 class SrtFileHandler {

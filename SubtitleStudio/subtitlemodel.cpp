@@ -1,4 +1,4 @@
-#include "subtitleitem.hpp"
+#include "subtitlemodel.h"
 #include <QRegularExpression>
 
 QString SubtitleItem::formatTime(qint64 ms)
@@ -19,4 +19,10 @@ bool SubtitleItem::parseTime(const QString &text, qint64 &ms)
         + match.captured(2).toLongLong() * 60000
         + match.captured(3).toLongLong() * 1000 + match.captured(4).toLongLong();
     return true;
+}
+
+bool subtitlePriorityBefore(int trackA, qint64 startA, int rowA, int trackB, qint64 startB, int rowB) {
+    if(trackA != trackB)return trackA < trackB;
+    if(startA != startB)return startA > startB;
+    return rowA > rowB;
 }

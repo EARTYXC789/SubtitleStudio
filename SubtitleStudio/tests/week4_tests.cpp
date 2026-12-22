@@ -1,5 +1,5 @@
 #include "mainwindow.h"
-#include "srtfilehandler.hpp"
+#include "srtfilehandler.h"
 #include <QApplication>
 #include <QTableWidget>
 #include <QTemporaryDir>

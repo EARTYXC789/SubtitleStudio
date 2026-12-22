@@ -1,5 +1,5 @@
-#include "srtfilehandler.hpp"
-#include "subtitletimepolicy.hpp"
+#include "srtfilehandler.h"
+#include "subtitlemodel.h"
 #include <QFile>
 #include <QSaveFile>
 #include <QTextStream>

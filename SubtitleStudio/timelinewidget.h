@@ -2,8 +2,7 @@
 #include <QAbstractScrollArea>
 #include <QSet>
 #include <QElapsedTimer>
-#include "subtitleitem.hpp"
-#include "subtitletrack.hpp"
+#include "subtitlemodel.h"
 class QTimer;
 
 class TimelineWidget : public QAbstractScrollArea {

@@ -1,7 +1,7 @@
 #include "mainwindow.h"
 #include "timelinewidget.h"
-#include "srtfilehandler.hpp"
-#include "subtitletimepolicy.hpp"
+#include "srtfilehandler.h"
+#include "subtitlemodel.h"
 #include <QApplication>
 #include <QTableWidget>
 #include <QComboBox>

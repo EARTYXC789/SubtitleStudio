@@ -1,4 +1,4 @@
-# Project format — v2.0.0-beta
+# Project format — v2.0.1-beta
 
 `.ssp` contains UTF-8 JSON. `format` is `SubtitleStudioProject`; `schemaVersion`
 is the integer 1, independent of application version. Unsupported schemas are
@@ -79,3 +79,7 @@ Video export in v2.0.0-beta does not change schema 1. Export settings are local
 QSettings preferences, not project fields. Cue IDs, track IDs, millisecond times,
 undo history and dirty state are never rewritten by export. Duration clipping
 and ASS time rounding affect only the temporary export copy.
+
+v2.0.1-beta keeps schema 1 unchanged. Refactoring the codec into projectfile.cpp
+changes translation-unit boundaries only. Export-specific metadata, selected audio
+and job snapshots remain outside SSP; source cue IDs, times and order stay intact.

@@ -2,14 +2,14 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
-#include "subtitleitem.hpp"
+#include "subtitlemodel.h"
 #include <QVector>
-#include "subtitlelookup.hpp"
+#include "subtitlelookup.h"
 #include <QUndoStack>
 #include <functional>
 #include <QHash>
 #include <QSet>
-#include "projectfile.hpp"
+#include "projectfile.h"
 class VideoExporter;
 class QAction;
 class QMediaPlayer;
@@ -134,6 +134,7 @@ private:
     void closeEvent(QCloseEvent *event) override;
     QVector<SubtitleItem> subtitles;
     QString currentPath;
+    mutable QSet<QString> exportProtectedPaths;
     bool modified = false;
     VideoExporter *exporter = nullptr;
     QAction *videoExportAction = nullptr;

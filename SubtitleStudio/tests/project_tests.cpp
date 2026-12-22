@@ -1,4 +1,4 @@
-#include "projectfile.hpp"
+#include "projectfile.h"
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QElapsedTimer>

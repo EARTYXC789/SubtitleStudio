@@ -1,7 +1,7 @@
 #include "mainwindow.h"
 #include "timelinewidget.h"
 #include "aspectratiowidget.h"
-#include "srtfilehandler.hpp"
+#include "srtfilehandler.h"
 #include <QApplication>
 #include <QAction>
 #include <QTableWidget>

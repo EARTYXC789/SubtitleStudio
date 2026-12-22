@@ -104,3 +104,41 @@ ASS 精度與字型差異、短區間及空間不足限制見使用指南。
 版本常數、CMake、qmake、UI 標題及新來源清單。使用者既有 sample.srt 修改不納入本版。
 新增靜態測試案例：player_tests 的無影片輸出動作與直接呼叫防護；export_tests
 以受控內部狀態覆蓋失敗／取消後暫存清理，不啟動外部程序。實際程序生命週期仍待實測。
+
+## v2.0.1-beta 靜態審查與驗收範圍
+
+本版只進行原始碼與設定檔靜態檢查。未執行編譯、建置、連結、CMake configure、
+qmake、CTest、GUI、自動化測試、FFmpeg、ffprobe 或 benchmark；以下不是執行測試通過報告。
+
+| 要求 | 原始碼與靜態審查證據 |
+| --- | --- |
+| MP4 路徑安全 | normalizedTarget、targetError、sameFile：副檔名、相對路徑、canonical parent、符號連結、Windows 檔案 ID／POSIX inode、來源與受保護專案／SRT |
+| 覆寫與提交 | 既有檔確認；targetUnchanged 比對父目錄、存在狀態、大小與修改時間；新目標 no-replace 發布，既有檔 QSaveFile 禁止 direct fallback |
+| 背景字幕 | QThread 捕獲不可變設定／字幕／軌道，atomic 取消；worker 不存取 QWidget，結束後才移除暫存目錄 |
+| 效能 | Sweep Line 排序事件並更新 active set，僅遍歷同時顯示字幕；相鄰相同位置合併，無每事件全量掃描 |
+| 排序與文字 | subtitlePriorityBefore 共用預覽排序；QTextLayout 換行；保守邊界；危險 ASS 字元明確拒絕而非替換／略過 |
+| 媒體資訊 | ffprobe JSON 排除 attached_pic；有效影音流、時長、SAR、直角旋轉；音訊預設第一有效流，可選來源音訊序號 |
+| 相容性 | H.264/AAC、yuv420p、奇數解析度補邊、DAR、旋轉清理；無 shortest、裁切或時間拉伸選項 |
+| 驗證 | 輸出 ffprobe 容器、封包、尺寸、時長、編碼與像素格式／DAR檢查，再進行 error-fatal 解碼；實際驗證程序本次未執行 |
+| 生命週期 | 明確 Stage；busy 防重入；complete 防重複訊號；啟動失敗、異常退出、逾時、取消、copy timer 與 worker 析構路徑 |
+| 操作 | statusChanged 分階段，progress 單調 0–100；關閉先取消；完成提供開啟影片與所在資料夾 |
+| 標頭與建置 | 13 → 10 個自訂 .h，無殘留 .hpp include；抽出 projectfile.cpp／subtitlelookup.cpp；CMake/qmake 及測試來源同步，Qt 模組不變 |
+| 相容性與保留 | SSP schema 1／SRT 編解碼內容保留；輸出不寫入 model、Undo/Redo 或 Dirty Flag；歷史文件、PDF、素材保留 |
+
+新增／更新但未執行的測試原始碼：export_tests 覆蓋特殊 argv、路徑別名、MP4 名稱、
+受保護路徑、ASS 控制字元／換行／裁切、共用排序、空間不足、atomic 取消、進度不倒退、
+探測 JSON（封面、旋轉、奇數尺寸、多音訊）、重複完成、失敗／取消清理、新目標提交、
+既有目標取消與中途目標變更保護；player_tests 保留無影片動作與直接呼叫防護。
+其他回歸來源僅更新標頭引用及連結清單，未執行。
+
+靜態結果：本地自訂 include 路徑核對無遺失；標頭清單為 10 個 .h、0 個 .hpp；
+宣告／定義與 typed connect、MOC/UIC 來源、Qt 6.5 / C++17 設定已核對。
+git diff --check 在各修改階段通過；發佈前另檢查 staged diff。
+
+剩餘限制及待實測：Qt/libass 字型替代、Unicode／雙向文字與行距可能不同；ASS 10ms 精度；
+目前拒絕大括號、特定反斜線序列與控制字元，沒有完整樣式編輯器；非直角旋轉不支援。
+HDR 色彩、異常時間戳、可變幀率、Qt/ffprobe 音訊順序、無音訊／多音訊、長片取消、
+程序異常、磁碟滿、權限及網路檔案系統、實際解碼驗證與所有 GUI 回歸都尚待執行。
+檔案檢查可偵測一般輸出衝突，並非對惡意並行替換整個可寫目錄的完整防護；
+既有目標替換需要額外暫存影片空間。全片解碼驗證會增加輸出時間，進度可能停留 96%。
+這些限制不以未執行的測試或基本檔頭檢查宣稱已驗證。

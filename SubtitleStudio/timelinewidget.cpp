@@ -15,8 +15,8 @@
 #include <QWheelEvent>
 #include <QContextMenuEvent>
 #include <cmath>
-#include "subtitletimepolicy.hpp"
-#include "trackcolor.hpp"
+#include "subtitlemodel.h"
+#include "trackcolor.h"
 
 TimelineWidget::TimelineWidget(const QVector<SubtitleItem> *data, QWidget *parent)
     : QAbstractScrollArea(parent), edgeTimer(new QTimer(this)),

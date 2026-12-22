@@ -1,6 +1,6 @@
-#pragma once
-#include "subtitleitem.hpp"
-#include "subtitletrack.hpp"
+#include <utility>
+#include "projectfile.h"
+#include "subtitlemodel.h"
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -10,24 +10,8 @@
 #include <QDir>
 #include <QSet>
 #include <cmath>
-#include "subtitletimepolicy.hpp"
-#include "version.hpp"
-
-struct StudioProject {
-    QString appVersion = QString::fromLatin1(StudioVersion::display);
-    QString name = QStringLiteral("Untitled"), videoPath;
-    QVector<SubtitleTrack> tracks{{1, QStringLiteral("S1")}};
-    QVector<SubtitleItem> cues;
-    qint64 position = 0;
-    int zoom = 50;
-    bool snapping = true, autoFollow = true;
-    quint64 selectedTrack = 1, nextCueId = 1, nextTrackId = 2;
-};
-
-// Transactional codec: decode and validate a temporary document before assigning output.
-class ProjectFile {
-public:
-    static bool decode(const QByteArray &bytes, const QString &path, StudioProject &output, QString &error) {
+#include "version.h"
+bool ProjectFile::decode(const QByteArray &bytes, const QString &path, StudioProject &output, QString &error) {
         error.clear();
         auto fail = [&] { error = QStringLiteral("Invalid or unsupported Subtitle Studio project (schemaVersion 1 required)."); return false; };
         if (QString::fromUtf8(bytes).toUtf8() != bytes) return fail();
@@ -79,8 +63,9 @@ public:
             cue.text=c["text"].toString();cue.number=p.cues.size()+1;p.cues.append(cue);
         }
         output=std::move(p);return true;
-    }
-    static QByteArray encode(const StudioProject &p, const QString &path) {
+}
+
+QByteArray ProjectFile::encode(const StudioProject &p, const QString &path) {
         QJsonArray tracks,cues;
         for(const auto &t:p.tracks)tracks.append(QJsonObject{{"id",qint64(t.id)},{"name",t.name}});
         for(const auto &c:p.cues)cues.append(QJsonObject{{"id",qint64(c.id)},{"trackId",qint64(c.trackId)},{"startMs",c.startMs},{"endMs",c.endMs},{"text",c.text}});
@@ -89,16 +74,17 @@ public:
             {"name",p.name},{"videoPath",video},{"tracks",tracks},{"cues",cues},{"position",p.position},{"zoom",p.zoom},
             {"snapping",p.snapping},{"autoFollow",p.autoFollow},{"selectedTrack",qint64(p.selectedTrack)},
             {"nextCueId",qint64(p.nextCueId)},{"nextTrackId",qint64(p.nextTrackId)}}).toJson();
-    }
-    static bool load(const QString &path, StudioProject &p, QString &error) {
+}
+
+bool ProjectFile::load(const QString &path, StudioProject &p, QString &error) {
         QFile f(path);
         if(!f.open(QIODevice::ReadOnly)){error=f.errorString();return false;}
         const auto bytes=f.readAll();
         if(f.error()!=QFileDevice::NoError){error=f.errorString();return false;}
         return decode(bytes,path,p,error);
-    }
-    static bool save(const QString &path,const StudioProject &p,QString &error) {
+}
+
+bool ProjectFile::save(const QString &path,const StudioProject &p,QString &error) {
         auto bytes=encode(p,path);StudioProject validated;if(!decode(bytes,path,validated,error))return false;
         QSaveFile f(path);if(!f.open(QIODevice::WriteOnly) || f.write(bytes)!=bytes.size() || !f.commit()){error=f.errorString();return false;}return true;
-    }
-};
+}
