@@ -1,3 +1,4 @@
+#include <QUrl>
 #include "videoexporter.h"
 #include "mainwindow.h"
 #include "aspectratiowidget.h"

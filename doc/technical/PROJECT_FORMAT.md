@@ -1,4 +1,4 @@
-# Project format — v2.0.1-beta
+# Project format — v2.0.2-beta
 
 `.ssp` contains UTF-8 JSON. `format` is `SubtitleStudioProject`; `schemaVersion`
 is the integer 1, independent of application version. Unsupported schemas are

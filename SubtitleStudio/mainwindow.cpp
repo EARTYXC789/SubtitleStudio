@@ -1,5 +1,7 @@
+#include <QDateTime>
+#include <QJsonParseError>
+#include <QJsonValue>
 #include <QDesktopServices>
-#include <QMediaMetaData>
 #include "videoexporter.h"
 #include <QSettings>
 #include <QSpinBox>
@@ -164,6 +166,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         "QSplitter::handle:hover { background:#60a5fa; }"
         "QToolTip { color:#edf1f7; background:#303a49; border:1px solid #46556a; }"));
     exporter = new VideoExporter(this);
+    connect(exporter,&VideoExporter::finished,this,[this]{updatePlaybackUiState();});
     videoExportAction = ui->fileMenu->addAction(tr("輸出影片…"));
     videoExportAction->setObjectName("actionExportVideo");
     videoExportAction->setEnabled(false);
@@ -1543,15 +1546,41 @@ void MainWindow::exportVideo() {
     QSpinBox font;font.setRange(12,96);font.setValue(36);layout.addRow(tr("字幕字級（1080p 基準）"),&font);
     QCheckBox audio(tr("保留原始音訊（AAC）"));audio.setChecked(true);layout.addRow(&audio);
     QComboBox audioChoice;audioChoice.addItem(tr("自動選擇第一條有效音訊"),-1);
-    const auto audioTracks=player->audioTracks();
-    for(int index=0;index<audioTracks.size();++index){const auto title=audioTracks[index].stringValue(QMediaMetaData::Title);audioChoice.addItem(tr("音訊 %1 %2").arg(index+1).arg(title),index);}
     layout.addRow(tr("音訊流"),&audioChoice);
     connect(&audio,&QCheckBox::toggled,&audioChoice,&QComboBox::setEnabled);
+    QPushButton readAudio(tr("讀取音軌"));layout.addRow(&readAudio);
+    QLabel probeStatus(tr("讀取來源資訊後才能輸出"));probeStatus.setWordWrap(true);layout.addRow(&probeStatus);
     QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);buttons.button(QDialogButtonBox::Ok)->setText(tr("開始輸出"));layout.addRow(&buttons);
     connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    if(dialog.exec()!=QDialog::Accepted)return;
+    buttons.button(QDialogButtonBox::Ok)->setEnabled(false);
+    QFileInfo inspectedSource;
+    connect(exporter,&VideoExporter::finished,&dialog,[&](bool ok,const QString &message){
+        readAudio.setEnabled(true);if(!ok)probeStatus.setText(message);
+    });
+    connect(exporter,&VideoExporter::mediaReady,&dialog,[&](const ExportMediaInfo &info){
+        audioChoice.clear();audioChoice.addItem(tr("自動選擇第一條有效音訊"),-1);
+        audioChoice.addItem(tr("無音訊／靜音"),-2);
+        for(const auto &track:info.audioDetails)
+            audioChoice.addItem(tr("串流 #%1 · %2 · %3").arg(track.index).arg(track.language,track.title),track.index);
+        inspectedSource=QFileInfo(videoPath);
+        probeStatus.setText(info.audioDetails.isEmpty()?tr("來源沒有有效音訊，可輸出靜音影片"):tr("音軌來源：ffprobe；使用實際 stream index"));
+        buttons.button(QDialogButtonBox::Ok)->setEnabled(true);
+    });
+    const auto inspectAudio=[&]{
+        if(exporter->busy()){probeStatus.setText(tr("等待上一個探測結束後請重新讀取"));return;}
+        buttons.button(QDialogButtonBox::Ok)->setEnabled(false);readAudio.setEnabled(false);
+        probeStatus.setText(tr("正在讀取來源資訊…"));exporter->inspect(videoPath,executable.text().trimmed());
+    };
+    connect(&readAudio,&QPushButton::clicked,&dialog,inspectAudio);
+    connect(&executable,&QLineEdit::textChanged,&dialog,[&]{buttons.button(QDialogButtonBox::Ok)->setEnabled(false);if(exporter->busy())exporter->cancel();probeStatus.setText(tr("FFmpeg 位置已變更，請重新讀取音軌"));});
+    QTimer::singleShot(0,&dialog,inspectAudio);
+    if(dialog.exec()!=QDialog::Accepted){if(exporter->busy())exporter->cancel();return;}
+    const QFileInfo currentSource(videoPath);
+    if(currentSource.size()!=inspectedSource.size() || currentSource.lastModified()!=inspectedSource.lastModified()){
+        QMessageBox::warning(this,tr("來源已變更"),tr("請重新開啟輸出設定並讀取音軌"));return;
+    }
     preferences.setValue("export/ffmpeg",executable.text().trimmed());
-    ExportSettings s;s.source=videoPath;s.target=VideoExporter::normalizedTarget(target.text());s.protectedPaths=exportProtectedPaths.values();s.protectedPaths<<currentPath;s.executable=executable.text().trimmed();s.crf=quality.currentData().toInt();s.fontSize=font.value();s.audio=audio.isChecked();s.audioOrdinal=audioChoice.currentData().toInt();s.duration=player->duration();
+    ExportSettings s;s.source=videoPath;s.target=VideoExporter::normalizedTarget(target.text());s.protectedPaths=exportProtectedPaths.values();s.protectedPaths<<currentPath;s.executable=executable.text().trimmed();s.crf=quality.currentData().toInt();s.fontSize=font.value();s.audio=audio.isChecked();s.selectedAudioStream=audioChoice.currentData().toInt();s.duration=player->duration();
     // Exporter obtains dimensions and duration from ffprobe; preview readiness is only a UI guard.
     {auto check=s;check.overwrite=true;const auto error=VideoExporter::targetError(check);if(!error.isEmpty()){QMessageBox::warning(this,tr("無法輸出"),error);return;}}
     if(QFileInfo::exists(s.target)){if(QMessageBox::question(this,tr("覆寫確認"),tr("確認取代既有目標檔案？"))!=QMessageBox::Yes)return;s.overwrite=true;}

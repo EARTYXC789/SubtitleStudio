@@ -1,4 +1,6 @@
 #pragma once
+#include <QString>
+#include <QVector>
 #include "subtitlemodel.h"
 #include "version.h"
 #include <QByteArray>

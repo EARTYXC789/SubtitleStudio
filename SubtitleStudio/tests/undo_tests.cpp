@@ -1,3 +1,5 @@
+#include <QJsonObject>
+#include <QJsonDocument>
 #include "mainwindow.h"
 #include "timelinewidget.h"
 #include "srtfilehandler.h"

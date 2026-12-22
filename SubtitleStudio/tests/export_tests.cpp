@@ -1,3 +1,4 @@
+#include <QDir>
 #include <QFileInfo>
 #include <QApplication>
 #include <QTemporaryDir>
@@ -14,7 +15,7 @@ struct ExportChecks {
   auto contents=[](const QString &path){QFile file(path);check(file.open(QIODevice::ReadOnly));return file.readAll();};
   auto setup=[&](VideoExporter &job,bool existing){
    job.active=true;job.settings.target=target;job.settings.source=dir.filePath("source.mp4");job.settings.overwrite=existing;
-   job.targetExisted=existing;QFileInfo info(target);job.targetSize=info.size();job.targetModified=info.lastModified();job.targetParent=info.dir().canonicalPath();
+   job.targetExisted=existing;QFileInfo info(target);job.targetSize=info.size();job.targetModified=info.lastModified();job.targetParent=info.dir().canonicalPath();job.parentIdentity=VideoExporter::fileIdentity(job.targetParent);job.targetIdentity=existing?VideoExporter::fileIdentity(target):QString();
    job.temp=std::make_unique<QTemporaryDir>(dir.path()+"/job-XXXXXX");job.tempOutput=job.temp->filePath("video.mp4");
    QFile file(job.tempOutput);check(file.open(QIODevice::WriteOnly));check(file.write("new output")==10);file.close();
   };
@@ -26,9 +27,23 @@ struct ExportChecks {
   QFile changed(target);check(changed.open(QIODevice::Append));changed.write(" changed");changed.close();
   conflict.commitOutput();check(!conflict.busy() && contents(target)=="new output changed");
   VideoExporter copying;setup(copying,true);QEventLoop loop;
-  QObject::connect(&copying,&VideoExporter::finished,&loop,[&](bool ok,const QString &){check(!ok);loop.quit();});
-  copying.commitOutput();copying.cancel();QTimer::singleShot(1000,&loop,&QEventLoop::quit);loop.exec();
-  check(!copying.busy() && contents(target)=="new output changed");
+  QObject::connect(&copying,&VideoExporter::finished,&loop,[&](bool ok,const QString &){loop.quit();});
+  copying.commitOutput();copying.cancel();if(copying.busy()){QTimer::singleShot(1000,&loop,&QEventLoop::quit);loop.exec();}
+  check(!copying.busy() && (copying.published?contents(target)=="new output":contents(target)=="new output changed"));
+  VideoExporter reentrant;setup(reentrant,false);reentrant.settings.target=dir.filePath("cancel-at-progress.mp4");
+  QObject::connect(&reentrant,&VideoExporter::progress,[&](int value){
+   if(value==98){reentrant.commitOutput();reentrant.cancel();}
+  });
+  reentrant.commitOutput();check(!reentrant.busy() && !QFileInfo::exists(reentrant.settings.target));
+  VideoExporter committed;setup(committed,false);committed.settings.target=dir.filePath("committed.mp4");
+  QObject::connect(&committed,&VideoExporter::progress,[&](int value){if(value==100)committed.cancel();});
+  committed.commitOutput();check(committed.published && !committed.cancelled && contents(committed.settings.target)=="new output");
+  VideoExporter replacedIdentity;setup(replacedIdentity,true);
+  const auto previous=contents(target);const auto modified=replacedIdentity.targetModified;
+  check(QFile::rename(target,dir.filePath("old-target.mp4")));
+  QFile impostor(target);check(impostor.open(QIODevice::WriteOnly));check(impostor.write(previous)==previous.size());
+  check(impostor.setFileTime(modified,QFileDevice::FileModificationTime));impostor.close();
+  check(!replacedIdentity.targetUnchanged());replacedIdentity.commitOutput();check(!replacedIdentity.published && contents(target)==previous);
  }
  static void progress(VideoExporter &exporter) {exporter.reportProgress(40);exporter.reportProgress(20);exporter.reportProgress(200);}
  static void cleanup() {
@@ -59,6 +74,19 @@ int main(int argc,char **argv) {
     check(media.videoStream==2 && media.resolution==QSize(1080,1920) && media.duration==4000 && media.audioStreams==QVector<int>{3});
     check(!VideoExporter::parseProbe("{}",media,probeError));
     check(!VideoExporter::parseProbe("bad json",media,probeError));
+    ExportMediaInfo original,result;
+    original.origin=5000;original.videoStart=5500;original.hasVideoStart=true;
+    ExportAudioInfo soundtrack;soundtrack.index=7;soundtrack.start=6000;soundtrack.duration=9000;soundtrack.hasStart=true;soundtrack.hasDuration=true;
+    original.audioDetails<<soundtrack;
+    result.videoStart=500;result.hasVideoStart=true;
+    auto encoded=soundtrack;encoded.index=1;encoded.start=1000;result.audioDetails<<encoded;
+    check(VideoExporter::timingError(original,result,7).isEmpty());
+    result.audioDetails[0].start=0;check(!VideoExporter::timingError(original,result,7).isEmpty());
+    result.audioDetails[0].start=1000;result.audioDetails[0].duration=4000;
+    check(!VideoExporter::timingError(original,result,7).isEmpty());
+    check(VideoExporter::inactivityTimeout(0,0)>=120000);
+    check(VideoExporter::inactivityTimeout(1000000000000LL,3600000000LL)<=900000);
+    check(args.contains("-copyts") && args.contains("-start_at_zero") && args.contains("passthrough"));
     QTemporaryDir dir;QFile f(dir.filePath("source.mp4"));check(f.open(QIODevice::WriteOnly));f.write("original");f.close();
     check(VideoExporter::sameFile(f.fileName(),dir.path()+"/./source.mp4"));
     QVector<SubtitleTrack> tracks{{1,"top"},{2,"bottom"}};

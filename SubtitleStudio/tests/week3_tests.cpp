@@ -1,3 +1,4 @@
+#include <QUrl>
 #include "mainwindow.h"
 #include "timelinewidget.h"
 #include <QApplication>

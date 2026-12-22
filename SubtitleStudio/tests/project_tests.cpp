@@ -1,3 +1,9 @@
+#include <QJsonValue>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QFile>
+#include <QDir>
 #include "projectfile.h"
 #include <QCoreApplication>
 #include <QTemporaryDir>

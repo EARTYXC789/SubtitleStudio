@@ -1,4 +1,4 @@
-# 架構與資料流 — v2.0.1-beta
+# 架構與資料流 — v2.0.2-beta
 
 MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<SubtitleTrack>`、穩定 ID 配置器、專案路徑與影片來源。表格、時間軸、預覽和查找索引皆由此模型更新；表格不開啟排序。`StudioProject` 是儲存／載入邊界的值物件，不是第二份持續同步的編輯模型。
 
@@ -117,3 +117,26 @@ These checks are not a general defense against an adversary concurrently replaci
 entire writable directory tree; callers should use a trusted output directory.
 Verification is implemented as ffprobe packet/container metadata checks plus an FFmpeg
 error-fatal decode pass, not a header-only claim; none were run during development.
+
+## v2.0.2-beta lifecycle and verification corrections
+
+Export dialogs inspect audio asynchronously through the exporter and ffprobe; the same
+absolute stream index is revalidated and mapped for encoding. Qt audioTracks ordering
+is no longer involved. copyts/start_at_zero establishes a common container-origin shift;
+VFR passthrough avoids implicit CFR duplication. Known stream starts and durations are
+compared with explicit tolerance, independently of the full decode result. Neither
+metadata nor decode can establish perceptual synchronization.
+
+Commit marks a one-shot entry and captures the job serial, then rechecks active/cancelled,
+path and target identity after status/progress notification. published is latched before
+100% notification, so a late cancel cannot misreport a committed output as cancelled.
+Worker/copy callbacks retain the job serial; launch and preparation guard cancellation.
+Target and parent native identities supplement size/mtime checks. Local NTFS/ReFS
+same-volume MoveFileExW replacement and POSIX rename avoid an extra full copy; other
+Windows filesystems retain QSaveFile without direct-write fallback.
+
+Output metadata probing no longer uses count_packets. One full error-fatal decode pass
+remains and provides machine-readable progress. Metadata has a 30-second bound;
+encoding/decode restart a finite 120–900-second inactivity budget only when timestamps
+advance. Selection, inspection, generation, process and submission still require runtime
+acceptance; no tests, probes or decodes were executed during this change.

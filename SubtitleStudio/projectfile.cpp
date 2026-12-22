@@ -1,3 +1,5 @@
+#include <QJsonParseError>
+#include <QJsonValue>
 #include <utility>
 #include "projectfile.h"
 #include "subtitlemodel.h"

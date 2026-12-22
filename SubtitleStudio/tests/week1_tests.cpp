@@ -1,3 +1,4 @@
+#include <QUrl>
 #include <QMediaPlayer>
 #include <QElapsedTimer>
 #include <QThread>

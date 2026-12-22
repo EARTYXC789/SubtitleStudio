@@ -142,3 +142,40 @@ HDR 色彩、異常時間戳、可變幀率、Qt/ffprobe 音訊順序、無音�
 檔案檢查可偵測一般輸出衝突，並非對惡意並行替換整個可寫目錄的完整防護；
 既有目標替換需要額外暫存影片空間。全片解碼驗證會增加輸出時間，進度可能停留 96%。
 這些限制不以未執行的測試或基本檔頭檢查宣稱已驗證。
+
+## v2.0.2-beta 靜態檢查報告
+
+本版僅審閱原始碼與建置設定；未編譯、建置、configure、qmake、CTest、執行任何測試、
+GUI、FFmpeg、ffprobe 或 benchmark。以下是靜態證據，不能視為動態測試通過。
+
+| 問題／要求 | 修改與審查結果 |
+| --- | --- |
+| 重構後間接依賴 | project_tests 直接引入 QDir／QFile／QJsonDocument／QJsonObject／QJsonArray，undo_tests 加 JSON、export_tests 加 QDir；其他使用處同步補直接依賴 |
+| 標頭獨立引入 | subtitlemodel include 去重並置頂；geometry、QByteArray 等值型別直接 include；仍為 10 個 .h，無 .hpp、無失效本地 include 路徑 |
+| 宣告／定義與建置 | 逐一核對新增 inspect／resolveProbe／timingError／inactivityTimeout／fileIdentity 與 signal；來源／Qt 模組未新增，所有測試目標保持啟用，CMake／qmake 清單不變更功能依賴 |
+| 提交前取消重入 | commitStarted 防重入；通知進度後重新確認 active、jobSerial、cancelled、published 與 targetUnchanged；複製後提交前再確認 |
+| 提交後取消 | 原子操作成功即鎖定 published，再發 100%／finished；晚到取消不回報為取消成功 |
+| callback／清理 | worker、copy callback 帶序號；launch／prepare 檢查取消；process 與 worker 結束後清理暫存，copy timer 停止、檔案關閉，再完成；析構取消並回收程序／執行緒 |
+| 音訊來源一致 | 設定視窗非同步 ffprobe inspect，使用絕對 stream index、語言、標題、自動第一有效音訊及靜音；已移除 Qt audioTracks／audioOrdinal 映射 |
+| 時間基準 | copyts／start_at_zero 共用容器起點；fps_mode passthrough；不使用 shortest、裁切、拉伸。來源有資料時比對影音起點、音訊時長與相對偏移；影片流時長與容器時長分開識別，避免以較長音訊誤判影像 |
+| 驗證與 I/O | 移除 count_packets 重複全片讀取；metadata 檢查後保留一次完整 error-fatal 解碼，空輸出串流視為失敗 |
+| 逾時及進度 | metadata 30 秒界限；編碼／解碼 120–900 秒無時間戳進展偵測，依大小／時長調整，時間前進才重置。里程碑加階段提示，編碼 10–75、解碼 80–97、提交 98、成功才 100 |
+| 目標身分及空間 | 比對父目錄／目標原生 file ID、大小、時間與安全規則。新目標 no-replace；本機 NTFS／ReFS 及 POSIX 已存在目標可原子替換避免全份複製；其他 Windows 檔案系統維持 QSaveFile，禁止 direct-write fallback |
+| 字幕限制 | 保留可安全呈現的 Unicode、一般反斜線及換行；不採用未證明可靠的 ASS 跳脫法。既有大括號、反斜線 N/n/h、換行邊界反斜線與控制字元錯誤保留。排序、事件邊界、10ms 精度與溢出處理已複查 |
+| 文件與版本 | 現行版本 2.0.2-beta；歷史 v2.0.1 checkpoint 標示歷史並補實際發布 commit，不改寫當時測試結果；SSP schema 1／SRT 及 GUI 基本配置保留 |
+
+新增／更新但未執行：直接 include 修復；commit 進度 98 取消／重入與 100 後取消案例；
+同大小、同修改時間但不同 file ID 的替換偵測；原子替換或安全複製兩條提交路徑；
+非零起點、音訊延遲與時長不符、VFR／copyts 參數與 inactivity 界限。
+原有 GUI、Undo/Redo、專案與字幕測試來源仍保留且未執行。
+
+已完成的機械靜態檢查：自訂 include 路徑掃描無遺失；標頭仍為 10；無殘留 audioOrdinal
+或 Qt audioTracks 選單來源；git diff --check 通過，發佈前另核對 staged diff 與版本。
+
+已知限制／待實測：metadata 缺少起點或流時長時無法證明相應時間關係；250ms 起點／偏移容差
+及長時長小比例容差僅為工程檢查，解碼成功不代表完整感知同步。極慢／極低幀率來源仍可能
+觸發 inactivity；不同 FFmpeg 版本須支援所用 fps_mode／abort_on 選項，否則明確失敗。
+ASS 特殊文字、Qt/libass 換行／量測／字型及 HDR 顯示限制仍存在。特殊／網路檔案系統原子性、
+目標並行修改、檔案鎖定、磁碟滿、所有階段取消／關閉、音訊不同長短／延遲／非零起點、
+VFR、音軌選單與實際影音輸出均尚待實測。請使用可信任目錄；file ID／metadata 檢查
+不是對惡意並行替換整個可寫目錄樹的完整防護。QSaveFile 後備仍需額外影片空間。

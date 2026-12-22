@@ -1,3 +1,5 @@
+#include <QUrl>
+#include <QFileInfo>
 #include "mainwindow.h"
 #include "timelinewidget.h"
 #include "aspectratiowidget.h"

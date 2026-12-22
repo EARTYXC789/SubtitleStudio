@@ -1,7 +1,13 @@
-# v2.0.1-beta development audit (in progress)
+# v2.0.1-beta historical development audit
+
+Released as annotated v2.0.1-beta at 16823a2edfc215f743aa01834b66fabfbf938d1a.
+The checkpoint text below records development history, not the current release state.
+Issues identified after release are tracked in v2.0.2-beta TEST_REPORT and development log.
+
+## Historical checkpoints (preserved)
 
 Only static source review is authorized. Do not compile, configure, run tests,
-launch the GUI, FFmpeg or ffprobe. No release commit/tag has been created yet.
+launch the GUI, FFmpeg or ffprobe. At this historical checkpoint, no release commit/tag had yet been created.
 
 Completed source changes so far:
 - Merge subtitle item/track/time policy headers into subtitlemodel.h; rename model implementation.
@@ -13,7 +19,7 @@ Completed source changes so far:
 - Replace full-cue scans at every ASS interval with ordered sweep events and active set.
 - Merge adjacent identical cue positions into continuous ASS runs.
 
-Still required before release:
+Historical outstanding work at that checkpoint:
 - Review all extracted declarations/definitions, standalone includes and build lists.
 - Final review of background generation and cooperative cancellation/destruction (initial implementation added).
 - Final review of Unicode ASS handling, automatic line wrapping and bounds (initial implementation added).

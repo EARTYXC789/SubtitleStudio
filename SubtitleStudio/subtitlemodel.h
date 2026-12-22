@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QString>
+#include <QVector>
+#include <QtGlobal>
 
 // 以毫秒儲存時間，避免 QTime 的 24 小時限制。
 struct SubtitleItem {
@@ -14,10 +16,6 @@ struct SubtitleItem {
     static bool parseTime(const QString &text, qint64 &ms);
 };
 
-
-#include <QString>
-#include <QVector>
-#include <QtGlobal>
 
 // Vector order is visual order, top first. IDs survive reorder and are never reused.
 struct SubtitleTrack {
@@ -41,9 +39,6 @@ inline bool subtitleTrackNameValid(const QVector<SubtitleTrack> &tracks,
 inline QString subtitleTrackLabel(const SubtitleTrack &track) {
     return QString("%1 [#%2]").arg(track.name).arg(track.id);
 }
-
-
-#include <QtGlobal>
 
 namespace SubtitleTimePolicy {
 constexpr qint64 limit = 3600000000000LL;

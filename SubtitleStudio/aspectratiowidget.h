@@ -1,4 +1,8 @@
 #pragma once
+#include <QSizePolicy>
+#include <QPoint>
+#include <QSize>
+#include <QRect>
 
 #include <QWidget>
 #include <QResizeEvent>

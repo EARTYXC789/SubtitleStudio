@@ -1,4 +1,6 @@
 #pragma once
+#include <QRect>
+#include <QPoint>
 #include <QAbstractScrollArea>
 #include <QSet>
 #include <QElapsedTimer>
