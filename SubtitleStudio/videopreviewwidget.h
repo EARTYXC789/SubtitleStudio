@@ -1,7 +1,6 @@
 #pragma once
 
-#include <QColor>
-#include <QFont>
+#include "subtitlerenderer.h"
 #include <QImage>
 #include <QRect>
 #include <QString>
@@ -18,24 +17,6 @@ class QVideoSink;
 class VideoPreviewWidget : public QWidget {
     Q_OBJECT
 public:
-    struct Caption {
-        QString text;
-        QColor color;
-        bool operator==(const Caption &other) const {
-            return text == other.text && color == other.color;
-        }
-    };
-    struct CaptionBox {
-        Caption caption;
-        QRect rect;
-        int flags;
-    };
-    struct Layout {
-        QFont font;
-        QVector<CaptionBox> boxes;
-        bool overflow = false;
-    };
-
     explicit VideoPreviewWidget(QWidget *parent = nullptr);
     ~VideoPreviewWidget() override;
     QVideoSink *videoSink() const { return sink; }
@@ -43,15 +24,23 @@ public:
     void replaceSink();
     void setFramesEnabled(bool enabled);
     void clearFrame();
-    void setCaptions(const QVector<Caption> &captions);
-    const QVector<Caption> &captions() const { return cues; }
-    QRect videoRect() const;
-    const Layout &captionLayout() const { return layout; }
-    static Layout layoutCaptions(const QRect &area, const QFont &font,
-                                 const QVector<Caption> &captions);
-
+    void setCaptions(const QVector<RenderCaption> &captions);
+    const QVector<RenderCaption> &captions() const { return cues; }
+    QRectF videoRect() const;
+    const SubtitleLayout &captionLayout() const { return layout; }
+    const SubtitleStyle &subtitleStyle() const { return style; }
+    double displayAspect() const;
+    qint64 presentedPosition() const;
+    bool showsEditingGuides() const { return editingGuides; }
+    void setDisplayAspect(double dar);
+    void setFrameClockOrigin(qint64 originUs, bool known);
+    void setSubtitleSize(int size);
+    void setEditingGuides(bool visible);
+    void setSelectedCaptions(const QVector<quint64> &selected);
 signals:
     void overflowChanged(bool overflow);
+    void framePresented();
+    void guidesChanged();
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -61,6 +50,7 @@ private:
     struct FrameQueue;
     void consumeFrame();
     void updateLayout();
+    void updateFrame(QImage frame, double presentationAspect, qint64 timestampUs = -1);
     QVideoSink *sink = nullptr;
     std::shared_ptr<FrameQueue> queue;
     QThread converter;
@@ -68,6 +58,16 @@ private:
     bool converting = false;
     bool framesEnabled = true;
     QImage image;
-    QVector<Caption> cues;
-    Layout layout;
+    double frameAspect = 0;
+    double probedAspect = 0;
+    qint64 frameTimestampUs = -1;
+    qint64 frameOriginUs = 0;
+    bool frameOriginKnown = false;
+    QImage subtitleRaster;
+    QSize rasterSize;
+    QVector<RenderCaption> cues;
+    SubtitleStyle style;
+    SubtitleLayout layout;
+    bool editingGuides = true;
+    QVector<quint64> selectedIds;
 };

@@ -6,6 +6,11 @@
 #include <QEventLoop>
 #include <QTimer>
 #include "videoexporter.h"
+#include "subtitleoverlay.h"
+#include "subtitlelookup.h"
+#include <QPainter>
+#include <QTextLayout>
+#include <cmath>
 #include <cstdlib>
 static void check(bool ok) { if(!ok)std::abort(); }
 struct ExportChecks {
@@ -156,6 +161,31 @@ struct ExportChecks {
   check(updated.isValid() && captured.path==updated.path && captured.size==updated.size
         && captured.modified==updated.modified && captured.identity!=updated.identity);
  }
+ static void backgroundCancellation() {
+  QTemporaryDir parent;
+  VideoExporter job;
+  job.active=true;
+  job.temp=std::make_unique<QTemporaryDir>(parent.filePath("job-XXXXXX"));
+  const auto path=job.temp->path();
+  job.settings.resolution={1920,1080};
+  job.settings.displayAspect=16.0/9;
+  job.cueSnapshot={{1,0,2000,"worker cue",1,1}};
+  job.trackSnapshot={{1,"top"}};
+  int completions=0;
+  QEventLoop loop;
+  QObject::connect(&job,&VideoExporter::finished,&loop,[&](bool ok,const QString &){
+   check(!ok);
+   ++completions;
+   loop.quit();
+  });
+  job.prepareSubtitles();
+  check(job.subtitleThread && job.busy());
+  job.cancel();
+  QTimer::singleShot(3000,&loop,&QEventLoop::quit);
+  loop.exec();
+  check(completions==1 && !job.busy() && !job.subtitleThread && !QFileInfo::exists(path));
+ }
+
  static void progress(VideoExporter &exporter) {exporter.reportProgress(40);exporter.reportProgress(20);exporter.reportProgress(200);}
  static void cleanup() {
   VideoExporter exporter;QTemporaryDir parent;
@@ -170,13 +200,124 @@ struct ExportChecks {
   }
  }
 };
+static void rendererGeometry() {
+    SubtitleStyle style;
+    const QVector<RenderCaption> captions{{QStringLiteral("上軌\nUnicode 日本語"),Qt::red,4},
+                                          {QStringLiteral("overlap"),Qt::green,7},
+                                          {QStringLiteral("lower"),Qt::blue,9}};
+    const auto layout=SubtitleRenderer::layout(16.0/9,style,captions);
+    check(layout.reference==QSizeF(1920,1080) && !layout.overflow && layout.boxes.size()==3);
+    const auto &top=layout.boxes[0];
+    check(top.caption.id==4 && top.paragraphs.size()==2);
+    check(top.paragraphs[0]->font().pixelSize()==36 && top.paragraphs[0]->font().weight()==style.weight);
+    check(top.paragraphs[0]->formats().first().format.textOutline().widthF()==style.outlineWidth);
+    check(top.paragraphs[0]->formats().first().format.foreground().color()==style.textColor);
+    check(qAbs(layout.boxes[1].rect.top()-top.rect.bottom()-style.trackSpacing)<0.001);
+    check(qAbs(layout.boxes.last().rect.bottom()-(1-style.safeVertical)*1080)<0.001);
+    check(qAbs(top.rect.center().x()-960)<0.001 && top.rect.width()<1920*(1-2*style.safeHorizontal));
+
+    for (int height : {720,1080,1440,2160}) {
+        const auto image=SubtitleRenderer::rasterize(layout,{height*16/9,height});
+        check(!image.isNull() && image.format()==QImage::Format_ARGB32_Premultiplied);
+        int topInk=image.height(), bottomInk=-1;
+        for (int y=0;y<image.height();++y) {
+            const auto *row=reinterpret_cast<const QRgb *>(image.constScanLine(y));
+            for (int x=0;x<image.width();++x) if (qAlpha(row[x])!=0) {
+                topInk=qMin(topInk,y);
+                bottomInk=y;
+            }
+        }
+        check(bottomInk>=topInk && topInk>=int(top.rect.top()*height/1080)-1
+              && bottomInk<=int(layout.boxes.last().rect.bottom()*height/1080)+1);
+        check(qAlpha(image.pixel(0,height-1))==0);
+    }
+    for (double dar : {9.0/16,4.0/3,21.0/9,16.0/9}) {
+        const auto aspectLayout=SubtitleRenderer::layout(dar,style,captions);
+        const auto fit=SubtitleRenderer::fit(QRectF(0,0,640,360),dar);
+        check(fit.isValid() && std::abs(fit.width()/fit.height()-dar)<0.0001);
+        check(aspectLayout.boxes.size()==3 && !aspectLayout.overflow);
+        const QSize storage(720,480);
+        check(SubtitleRenderer::rasterize(aspectLayout,storage).size()==storage);
+    }
+    style.size=60;
+    const auto larger=SubtitleRenderer::layout(16.0/9,style,captions);
+    check(larger.boxes.first().rect.height()>top.rect.height());
+    check(SubtitleRenderer::rasterize(layout,{32768,32768}).isNull());
+}
+
+static void sparseOverlay() {
+    QTemporaryDir dir;
+    check(dir.isValid());
+    const QVector<SubtitleTrack> tracks{{1,"top"},{2,"bottom"}};
+    const QVector<SubtitleItem> cues{{1,-100,2000,QStringLiteral("中文 {\\pos(1,1)} \n日本語"),1,10},
+                                     {2,1000,1001,QStringLiteral("literal \\N"),1,11},
+                                     {3,1000,1001,QStringLiteral("lower"),2,12},
+                                     {4,3000,6000,QStringLiteral("tail"),2,13}};
+    const QSize storage(640,360);
+    const SubtitleStyle style;
+    const auto result=SubtitleOverlay::prepare(dir.path(),cues,tracks,style,storage,16.0/9,4000);
+    check(result.hasStream && result.error.isEmpty());
+    const auto manifest=ExportChecks::contents(dir.filePath(QLatin1String(SubtitleOverlay::manifestName)));
+    check(manifest=="ffconcat version 1.0\n"
+                    "file caption-0.png\noption framerate 1000\nduration 1.000\n"
+                    "file caption-1.png\noption framerate 1000\nduration 0.001\n"
+                    "file caption-0.png\noption framerate 1000\nduration 0.999\n"
+                    "file caption-2.png\noption framerate 1000\nduration 1.000\n"
+                    "file caption-3.png\noption framerate 1000\nduration 1.000\n"
+                    "file caption-2.png\noption framerate 1000\n");
+    const auto overlap=SubtitleRenderer::layout(16.0/9,style,
+        {{cues[1].text,{},11},{cues[0].text,{},10},{cues[2].text,{},12}});
+    check(overlap.boxes.size()==3 && overlap.boxes[0].caption.text==cues[1].text);
+    const auto expected=SubtitleRenderer::rasterize(overlap,storage).convertToFormat(QImage::Format_RGBA8888);
+    const auto actual=QImage(dir.filePath("caption-1.png")).convertToFormat(QImage::Format_RGBA8888);
+    check(!expected.isNull() && expected==actual && qAlpha(actual.pixel(0,0))==0);
+    bool hasPartialAlpha=false;
+    for (int y=0;y<actual.height() && !hasPartialAlpha;++y)
+        for (int x=0;x<actual.width() && !hasPartialAlpha;++x) {
+            const auto alpha=actual.pixelColor(x,y).alpha();
+            hasPartialAlpha=alpha>0 && alpha<255;
+        }
+    check(hasPartialAlpha);
+    QImage clear(storage,QImage::Format_RGBA8888);
+    clear.fill(Qt::transparent);
+    check(clear==QImage(dir.filePath("caption-2.png")).convertToFormat(QImage::Format_RGBA8888));
+    check(cues[0].startMs==-100 && cues[3].endMs==6000 && cues[0].id==10);
+
+    QTemporaryDir unknownDir;
+    check(SubtitleOverlay::prepare(unknownDir.path(),cues,tracks,style,storage,16.0/9,0).hasStream);
+    check(ExportChecks::contents(unknownDir.filePath(QLatin1String(SubtitleOverlay::manifestName)))
+          .contains("duration 3.000"));
+    QTemporaryDir rejected;
+    std::atomic_bool stop(true);
+    check(!SubtitleOverlay::prepare(rejected.path(),cues,tracks,style,storage,16.0/9,0,&stop).error.isEmpty());
+    check(!QFileInfo::exists(rejected.filePath(QLatin1String(SubtitleOverlay::manifestName))));
+    check(!SubtitleOverlay::prepare(rejected.path(),cues,tracks,style,storage,16.0/9,0,nullptr,{20,1,1000000}).error.isEmpty());
+    check(!SubtitleOverlay::prepare(rejected.path(),cues,tracks,style,storage,16.0/9,0,nullptr,{20,10,1}).error.isEmpty());
+    auto longCues=cues;
+    longCues[0].text=QString(4000,QChar(0x4e2d));
+    check(!SubtitleOverlay::prepare(rejected.path(),longCues,tracks,style,storage,16.0/9,0).error.isEmpty());
+    check(!SubtitleOverlay::prepare(rejected.path(),cues,tracks,style,{1920,20},16.0/9,0).error.isEmpty());
+    SubtitleLookup lookup;
+    SubtitleLookup::ActiveCursor frame;
+    lookup.rebuild(cues,tracks);
+    check(lookup.findAll(1001)==QSet<int>{0} && lookup.findAll(1000,frame)==(QSet<int>{0,1,2}));
+    check(lookup.findAll(2000).isEmpty() && lookup.findAll(1001,frame)==QSet<int>{0});
+    lookup.rebuild({},tracks);
+    check(lookup.findAll(1001,frame).isEmpty());
+}
+
 int main(int argc,char **argv) {
     QApplication app(argc,argv);ExportChecks::cleanup();ExportChecks::atomicReplacement();
     ExportChecks::saveFileFallback();ExportChecks::commitConflicts();ExportChecks::sourceIdentity();
+    ExportChecks::backgroundCancellation();rendererGeometry();sparseOverlay();
     ExportSettings s;s.source="C:/中文 空格/a'[,].mp4";s.target="other.mp4";s.resolution={1920,1080};s.duration=4000;s.videoEnd=4000;s.audioStream=1;
-    auto args=VideoExporter::arguments(s,"temporary.mp4");check(args.contains(s.source));check(args.contains("0:1"));check(args.contains("23"));
-    check(args.contains("yuv420p"));
-    s.audioStream=-1;check(VideoExporter::arguments(s,"o").contains("-an"));
+    auto args=VideoExporter::arguments(s,"temporary.mp4",true);check(args.contains(s.source));check(args.contains("0:1"));check(args.contains("23"));
+    check(args.contains("yuv420p") && args.contains(QLatin1String(SubtitleOverlay::manifestName)));
+    const auto graph=args.value(args.indexOf("-filter_complex")+1);
+    check(graph.contains("[0:0]pad") && graph.contains("[1:v]format=rgba")
+          && graph.contains("overlay=eof_action=repeat:repeatlast=1:shortest=0:format=yuv420:alpha=straight")
+          && !args.contains("-shortest") && args.contains("-enc_time_base:v:0"));
+    s.audioStream=-1;check(VideoExporter::arguments(s,"o",false).contains("-an") && !VideoExporter::arguments(s,"o",false).contains("-filter_complex"));
     check(VideoExporter::progressValue("out_time_us=2000000",4000)==50);check(VideoExporter::progressValue("out_time_us=N/A",4000)==-1);
     check(VideoExporter::progressValue("out_time_us=9000000",4000)==99);
     check(VideoExporter::resolveExecutable("/definitely/missing/ffmpeg").isEmpty());
@@ -184,12 +325,18 @@ int main(int argc,char **argv) {
     const QByteArray probe=R"({"streams":[{"index":0,"codec_type":"video","width":600,"height":600,"disposition":{"attached_pic":1}},{"index":2,"codec_type":"video","width":1919,"height":1079,"sample_aspect_ratio":"1:1","duration":"4.0","side_data_list":[{"rotation":90}]},{"index":3,"codec_type":"audio","sample_rate":"48000","channels":2}],"format":{"duration":"4.0"}})";
     check(VideoExporter::parseProbe(probe,media,probeError));
     check(media.videoStream==2 && media.resolution==QSize(1080,1920) && media.duration==4000 && media.audioStreams==QVector<int>{3});
+    const QByteArray anamorphic=R"({"streams":[{"index":0,"codec_type":"video","width":1920,"height":1080},{"index":3,"codec_type":"video","width":720,"height":480,"sample_aspect_ratio":"32:27","time_base":"1/90000","side_data_list":[{"rotation":90}]}]})";
+    check(VideoExporter::parseProbe(anamorphic,media,probeError,{1,2,{720,480}}));
+    check(media.videoStream==3 && media.resolution==QSize(480,720) && media.videoTimeBase=="1:90000");
+    check(std::abs(media.displayAspect-9.0/16)<0.0001);
+    check(!VideoExporter::parseProbe(anamorphic,media,probeError,{1,3,{800,500}}));
     check(!VideoExporter::parseProbe("{}",media,probeError));
     check(!VideoExporter::parseProbe("bad json",media,probeError));
     const QByteArray unknown=R"({"streams":[{"index":1,"codec_type":"video","width":720,"height":480,"time_base":"1/90000","start_pts":495000},{"index":2,"codec_type":"audio","sample_rate":"48000","channels":2,"start_time":"5.0","duration":"20.0"}],"format":{"start_time":"5.0","duration":"20.0"}})";
     check(VideoExporter::parseProbe(unknown,media,probeError));
     check(!media.hasVideoDuration && media.duration==0 && media.containerDuration==20000);
-    check(media.hasOrigin && media.origin==5000 && media.hasVideoStart && media.videoStart==5500);
+    check(media.hasOrigin && media.origin==5000 && media.originUs==5000000
+          && media.hasVideoStart && media.videoStart==5500);
     auto ticks=unknown;
     ticks.replace("\"start_pts\":495000","\"start_pts\":495000,\"duration_ts\":360000");
     check(VideoExporter::parseProbe(ticks,media,probeError));
@@ -211,20 +358,9 @@ int main(int argc,char **argv) {
     check(VideoExporter::sameFile(f.fileName(),dir.path()+"/./source.mp4"));
     QVector<SubtitleTrack> tracks{{1,"top"},{2,"bottom"}};
     QVector<SubtitleItem> cues{{1,-100,2000,"中文 \\path\n日本語",1,10},{2,1000,6000,"English",2,11}};
-    QString error;auto ass=VideoExporter::ass(cues,tracks,s,error);check(error.isEmpty());check(ass.contains("0:00:04.00"));check(ass.contains("\\N"));check(!ass.contains("{\\pos(1,1)}"));
-    check(cues[0].startMs==-100 && cues[1].endMs==6000 && cues[0].id==10);
-    check(ass.contains("中文") && ass.contains("English"));
-    auto unknownEnd=s;unknownEnd.videoEnd=0;
-    check(VideoExporter::ass(cues,tracks,unknownEnd,error).contains("0:00:06.00") && error.isEmpty());
-    auto unsafe=cues;unsafe[0].text="{\\pos(1,1)}";VideoExporter::ass(unsafe,tracks,s,error);check(!error.isEmpty());
-    unsafe[0].text="literal \\N";VideoExporter::ass(unsafe,tracks,s,error);check(!error.isEmpty());
-    std::atomic_bool stop(true);VideoExporter::ass(cues,tracks,s,error,&stop);check(!error.isEmpty());
-    auto longCues=cues;longCues[0].text=QString(4000,QChar(0x4e2d));
-    VideoExporter::ass(longCues,tracks,s,error);check(!error.isEmpty()); // Wrapped but too tall: never dropped.
     check(subtitlePriorityBefore(0,100,1,0,50,2));
     check(subtitlePriorityBefore(0,100,2,0,100,1));
     check(subtitlePriorityBefore(0,0,0,1,200,4));
-    s.resolution={1920,20};VideoExporter::ass(cues,tracks,s,error);check(!error.isEmpty());
     VideoExporter exporter;int failures=0;QObject::connect(&exporter,&VideoExporter::finished,[&](bool success,const QString &){check(!success);++failures;});
     s.source=f.fileName();s.target=f.fileName();s.executable="/missing/ffmpeg";exporter.start(s,cues,tracks);check(!exporter.busy() && failures==1);exporter.cancel();
     ExportSettings paths;paths.source=f.fileName();paths.target=dir.filePath("target.mp4");paths.protectedPaths<<paths.target;

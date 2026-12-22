@@ -5,7 +5,7 @@
 #include <QApplication>
 #include <QSplitter>
 #include "videopreviewwidget.h"
-#include "aspectratiowidget.h"
+#include <QToolButton>
 #include <QPainter>
 #include <QVideoSink>
 #include <QTableWidget>
@@ -58,6 +58,14 @@ int main(int argc, char **argv) {
     pixels.fill(Qt::red);
     pixels = {};
     frame.unmap();
+    constexpr qint64 originUs = 4999123;
+    qint64 framePts = 1000;
+#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
+    const auto backend = qgetenv("QT_MEDIA_BACKEND").toLower();
+    if (backend.isEmpty() || backend == "ffmpeg") framePts += originUs;
+#endif
+    frame.setStartTime(framePts);
+    video->setFrameClockOrigin(originUs, true);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
     frame.setRotation(static_cast<QtVideo::Rotation>(90));
 #else
@@ -71,7 +79,8 @@ int main(int argc, char **argv) {
         QThread::msleep(10);
     }
     const auto fit = video->videoRect();
-    check(!fit.isEmpty() && fit == AspectRatioWidget::fitRect(video->rect(), QSize(100,160)),
+    check(video->presentedPosition() == 1, "a non-zero source origin is applied at most once");
+    check(!fit.isEmpty() && fit == SubtitleRenderer::fit(video->rect(), 100.0/160),
           "rotated, cropped portrait frame fits the landscape container");
     for (qreal dpr : {1.0, 1.25, 1.5, 2.0}) {
         QImage composed(video->size() * dpr, QImage::Format_ARGB32_Premultiplied);
@@ -83,9 +92,21 @@ int main(int argc, char **argv) {
               && composed.pixelColor(qRound(fit.center().x()*dpr),qRound((fit.y()+3)*dpr)) == QColor(Qt::red),
               "video and letterbox are rendered in logical coordinates at each DPR");
         check(video->videoRect() == fit && video->captionLayout().boxes.size() == 1
-              && fit.contains(video->captionLayout().boxes.first().rect),
+              && QRectF(QPointF(), video->captionLayout().reference).contains(video->captionLayout().boxes.first().rect),
               "caption geometry stays in the logical Fit rectangle at each DPR");
     }
+    auto *guides = window.findChild<QToolButton*>("previewGuides");
+    check(guides && guides->isChecked(), "editing guides switch is available");
+    const auto guideBox = video->captionLayout().boxes.first().rect;
+    const auto withGuides = video->grab().toImage();
+    guides->click();
+    const auto output = video->grab().toImage();
+    check(!video->showsEditingGuides() && video->captionLayout().boxes.first().rect == guideBox
+          && withGuides != output, "output preview hides guides without changing subtitle layout");
+    video->setDisplayAspect(4.0/3);
+    check(video->videoRect() == SubtitleRenderer::fit(video->rect(), 4.0/3),
+          "authoritative DAR takes precedence over the rotated raster aspect");
+    video->setDisplayAspect(0);
     auto *fixturePlayer = window.findChild<QMediaPlayer*>("mediaPlayer");
     fixturePlayer->setSource(QUrl::fromLocalFile(QStringLiteral(TEST_DATA_DIR "/week2_fixture.mp4")));
     QElapsedTimer loading; loading.start();

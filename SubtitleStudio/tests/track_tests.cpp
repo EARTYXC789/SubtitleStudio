@@ -18,7 +18,8 @@
 #include <QPointer>
 #include "videopreviewwidget.h"
 #include "trackcolor.h"
-#include <QFontMetrics>
+#include <QFontMetricsF>
+#include <QTextLayout>
 #include <QVideoSink>
 #include <QMessageBox>
 #include <QPushButton>
@@ -193,22 +194,23 @@ static void run(){
     w.syncPosition(2000);
     const auto fit=video->videoRect();
     const auto &layout=video->captionLayout();
-    check(!fit.isEmpty() && video->rect().contains(fit) && layout.boxes.size()==2,
+    const QRectF reference(QPointF(), layout.reference);
+    check(!fit.isEmpty() && QRectF(video->rect()).contains(fit) && layout.boxes.size()==2,
           "both captions fit in the local video rectangle");
     const auto &upper=layout.boxes[0];
     const auto &lower=layout.boxes[1];
     check(upper.caption.text==w.subtitles[1].text && lower.caption.text==w.subtitles[0].text
           && upper.caption.color==subtitleTrackColor(1) && lower.caption.color==subtitleTrackColor(second),
           "track priority and individual outline colors");
-    check(fit.contains(upper.rect) && fit.contains(lower.rect) && upper.rect.bottom()<lower.rect.top(),
+    check(reference.contains(upper.rect) && reference.contains(lower.rect) && upper.rect.bottom()<lower.rect.top(),
           "Fit bounds and caption order");
-    const QFontMetrics metrics(layout.font);
-    check(lower.rect.width()<upper.rect.width() && upper.rect.width()<=fit.width()*9/10
-          && lower.rect.width()<=metrics.horizontalAdvance(lower.caption.text)+22,
+    const QFontMetricsF metrics(lower.paragraphs.first()->font());
+    check(lower.rect.width()<upper.rect.width() && upper.rect.width()<=reference.width()*0.9
+          && lower.rect.width()<=metrics.horizontalAdvance(lower.caption.text)+2*(video->subtitleStyle().horizontalPadding+video->subtitleStyle().outlineWidth)+1,
           "individual text widths and Fit 90 percent cap");
-    check(qAbs(lower.rect.center().x()-fit.center().x())<=1
-          && qAbs(upper.rect.center().x()-fit.center().x())<=1,"captions centered independently");
-    check(upper.rect.height()>metrics.height() && layout.font.pixelSize()>=10,
+    check(qAbs(lower.rect.center().x()-reference.center().x())<=1
+          && qAbs(upper.rect.center().x()-reference.center().x())<=1,"captions centered independently");
+    check(upper.rect.height()>metrics.height() && lower.paragraphs.first()->font().pixelSize()==video->subtitleStyle().size,
           "multiline text and minimum logical font size retained");
  };
  w.resize(1120,820);QApplication::processEvents();checkPreview();

@@ -16,14 +16,9 @@
 #include <QVariant>
 #include <QJsonArray>
 #include <QThread>
-#include <QTextLayout>
-#include <QTextOption>
-#include <QRegularExpression>
-#include <iterator>
-#include <set>
-#include <map>
 #include <QtMath>
 #include "videoexporter.h"
+#include "subtitleoverlay.h"
 #include <QTimer>
 #include <QFileInfo>
 #include <QDir>
@@ -31,10 +26,9 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryFile>
-#include <QFont>
-#include <QFontMetricsF>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 QString VideoExporter::resolveExecutable(const QString &path) {
     if (path.trimmed().isEmpty()) return QStandardPaths::findExecutable("ffmpeg");
@@ -93,113 +87,9 @@ void VideoExporter::reportProgress(int value) {
     value=qBound(lastProgress,value,100);
     if(value!=lastProgress){lastProgress=value;emit progress(value);}
 }
-static QString assTime(qint64 ms) {
-    const qint64 cs=(ms+5)/10;
-    return QString("%1:%2:%3.%4").arg(cs/360000).arg(cs/6000%60,2,10,QChar('0')).arg(cs/100%60,2,10,QChar('0')).arg(cs%100,2,10,QChar('0'));
-}
-static QString escapeAss(QString text) {
-    text.replace("\r\n","\n"); text.replace('\r','\n');
-    text.replace('\n',QStringLiteral("\\N"));
-    return text;
-}
-QString VideoExporter::ass(const QVector<SubtitleItem> &cues, const QVector<SubtitleTrack> &tracks, const ExportSettings &s, QString &error, const std::atomic_bool *cancel) {
-    error.clear();
-    if(s.resolution.width()<=0 || s.resolution.height()<=0) { error="影片尺寸無效"; return {}; }
-    const int w=s.resolution.width(), h=s.resolution.height();
-    const int font=qMax(8,qRound(s.fontSize*h/1080.0)), gap=qMax(4,font/4), margin=qMax(8,h/25);
-    if(w<=2*margin || h<=2*margin){error="影片尺寸不足以容納字幕安全邊界";return {};}
-    QFont f("sans-serif"); f.setPixelSize(font); QFontMetricsF metrics(f);
-    struct Cue { SubtitleItem cue; int track; int height; int row; qint64 originalStart; };
-    QVector<Cue> items;
-    int documentRow=0;
-    for(auto cue:cues) {
-        if(cancel && cancel->load()) {error="已取消字幕準備";return {};}
-        const int row=documentRow++;const auto originalStart=cue.startMs;
-        cue.startMs=qMax(qint64(0),cue.startMs);
-        if (s.videoEnd > 0) cue.endMs=qMin(s.videoEnd,cue.endMs);
-        if(cue.startMs>=cue.endMs || cue.text.isEmpty())continue;
-        int track=subtitleTrackIndex(tracks,cue.trackId);
-        if(track<0) {error="字幕軌道不存在";return {};}
-        QString text=cue.text; text.replace("\r\n","\n");text.replace('\r','\n');
-        // Reject only literals libass can interpret as instructions; never silently replace Unicode.
-        if(text.contains('{') || text.contains('}') || text.contains(QRegularExpression(R"(\\[Nnh])"))) {
-            error="字幕包含 目前輸出器無法安全逐字保留的大括號或反斜線 N/n/h 序列；請調整文字後重試（原專案未修改）";
-            return {};
-        }
-        for(QChar ch:text) if((ch.unicode()<32 && ch!='\n') || ch==QChar(0x2028) || ch==QChar(0x2029)) {
-            error="字幕包含無法安全輸出的控制字元；請調整文字後重試";return {};
-        }
-        QStringList wrapped; int lines=0;
-        for(const auto &paragraph:text.split('\n')) {
-            if(cancel && cancel->load()){error="已取消字幕準備";return {};}
-            if(paragraph.isEmpty()){wrapped<<QString();++lines;continue;}
-            QTextLayout layout(paragraph,f);
-            QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
-            layout.beginLayout();
-            while(true) {
-                auto line=layout.createLine();if(!line.isValid())break;
-                line.setLineWidth(w-2*margin);
-                if(line.naturalTextWidth()>w-2*margin){layout.endLayout();error="單一字元超出可用字幕寬度";return {};}
-                const auto part=paragraph.mid(line.textStart(),line.textLength());
-                if(part.endsWith(QChar(92))){layout.endLayout();error="反斜線位於換行邊界，無法安全輸出；請調整文字";return {};}
-                wrapped<<part;++lines;
-                if(cancel && cancel->load()){layout.endLayout();error="已取消字幕準備";return {};}
-            }
-            layout.endLayout();
-        }
-        cue.text=wrapped.join('\n');
-        items.push_back({cue,track,qCeil(metrics.height()*1.25)*lines+gap,row,originalStart});
-    }
-    std::stable_sort(items.begin(),items.end(),[](const Cue &a,const Cue &b){return subtitlePriorityBefore(a.track,a.originalStart,a.row,b.track,b.originalStart,b.row);});
-    QString out=QString("[Script Info]\nScriptType: v4.00+\nPlayResX: %1\nPlayResY: %2\nWrapStyle: 2\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,sans-serif,%3,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,8,0,0,0,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n").arg(w).arg(h).arg(font);
-    // Events update only changed cues; traversal is limited to the active set.
-    struct Event { qint64 time; int index; bool start; };
-    QVector<Event> changes;
-    for(int i=0;i<items.size();++i) {
-        changes.push_back({items[i].cue.startMs,i,true});
-        changes.push_back({items[i].cue.endMs,i,false});
-    }
-    std::sort(changes.begin(),changes.end(),[](const Event &a,const Event &b){
-        if(a.time!=b.time)return a.time<b.time;
-        return a.start<b.start; // Ends before starts at half-open boundaries.
-    });
-    struct Run { qint64 start,end; int y; };
-    std::map<int,Run> runs;
-    std::set<int> active;
-    auto flush=[&](int index,const Run &run){
-        out+=QString("Dialogue: 0,%1,%2,Default,,0,0,0,,{\\an8\\pos(%3,%4)}%5\n")
-            .arg(assTime(run.start),assTime(run.end)).arg(w/2).arg(run.y).arg(escapeAss(items[index].cue.text));
-    };
-    int total=0;
-    for(int e=0;e<changes.size();) {
-        if(cancel && cancel->load()){error="已取消字幕準備";return {};}
-        const auto time=changes[e].time;
-        do {
-            const auto change=changes[e++];
-            if(change.start){active.insert(change.index);total+=items[change.index].height;}
-            else {active.erase(change.index);total-=items[change.index].height;}
-        }while(e<changes.size() && changes[e].time==time);
-        if(total>h-2*margin){error="同時顯示的字幕空間不足，請縮小字型或調整字幕";return {};}
-        const auto next=e<changes.size()?changes[e].time:time;
-        if(!active.empty() && assTime(time)==assTime(next)){error="字幕事件短於 ASS 時間精度，請調整時間後重試";return {};}
-        std::map<int,Run> nextRuns;
-        int y=h-margin-total;
-        for(int index:active){
-            const auto previous=runs.find(index);
-            if(previous!=runs.end() && previous->second.y==y && previous->second.end==time){
-                auto run=previous->second;run.end=next;nextRuns.emplace(index,run);runs.erase(previous);
-            }else nextRuns.emplace(index,Run{time,next,y});
-            y+=items[index].height;
-        }
-        for(const auto &entry:runs)flush(entry.first,entry.second);
-        runs=std::move(nextRuns);
-    }
-    for(const auto &entry:runs)flush(entry.first,entry.second);
-    return out;
-}
 namespace {
 bool readTime(const QJsonObject &object, const char *secondsKey, const char *ticksKey,
-              bool positive, qint64 &ms)
+              bool positive, qint64 &ms, qint64 *microseconds = nullptr)
 {
     auto acceptable = [positive](double seconds) {
         return std::isfinite(seconds) && std::abs(seconds) < 3600000000.0
@@ -221,17 +111,50 @@ bool readTime(const QJsonObject &object, const char *secondsKey, const char *tic
         if (!acceptable(seconds)) return false;
     }
     ms = qRound64(seconds * 1000);
+    if (microseconds) *microseconds = qRound64(seconds * 1000000);
     return true;
+}
+
+int videoStreamFor(const QJsonArray &streams, const ExportVideoTrack &track)
+{
+    QVector<int> candidates, sizeMatches;
+    for (const auto &value : streams) {
+        const auto stream = value.toObject();
+        const int index = stream["index"].toInt(-1);
+        const QSize size(stream["width"].toInt(), stream["height"].toInt());
+        if (index < 0 || stream["codec_type"] != "video" || size.isEmpty()
+            || size.width() > 32768 || size.height() > 32768
+            || stream["disposition"].toObject()["attached_pic"].toInt() != 0) continue;
+        candidates.append(index);
+        if (track.codedSize == size) sizeMatches.append(index);
+    }
+    if (candidates.size() <= 1 || track.ordinal < 0) return candidates.value(0, -1);
+    if (track.count == candidates.size() && track.ordinal < candidates.size()) {
+        const auto ordinalMatch = candidates[track.ordinal];
+        if (track.codedSize.isEmpty() || sizeMatches.contains(ordinalMatch)) return ordinalMatch;
+    }
+    return sizeMatches.size() == 1 ? sizeMatches.first() : -1;
+}
+
+double probeRatio(const QJsonValue &value)
+{
+    const auto parts = value.toString().split(':');
+    if (parts.size() != 2) return 0;
+    const auto numerator = parts[0].toInt(), denominator = parts[1].toInt();
+    return numerator > 0 && denominator > 0 ? double(numerator) / denominator : 0;
 }
 }
 
-bool VideoExporter::parseProbe(const QByteArray &bytes, ExportMediaInfo &output, QString &error) {
+bool VideoExporter::parseProbe(const QByteArray &bytes, ExportMediaInfo &output, QString &error,
+                               ExportVideoTrack track) {
     error.clear();QJsonParseError parse;
     const auto doc=QJsonDocument::fromJson(bytes,&parse);
     if(parse.error!=QJsonParseError::NoError || !doc.isObject()){error="ffprobe 回傳無效 JSON";return false;}
     ExportMediaInfo info;
     const auto root=doc.object();
-    for(const auto &value:root["streams"].toArray()) {
+    const auto streams = root["streams"].toArray();
+    const int videoStream = videoStreamFor(streams, track);
+    for(const auto &value:streams) {
         const auto stream=value.toObject();const auto type=stream["codec_type"].toString();
         const int index=stream["index"].toInt(-1);if(index<0)continue;
         if(type=="audio" && stream["sample_rate"].toString().toInt()>0 && stream["channels"].toInt()>0) {
@@ -242,40 +165,58 @@ bool VideoExporter::parseProbe(const QByteArray &bytes, ExportMediaInfo &output,
             audio.hasDuration = readTime(stream, "duration", "duration_ts", true, audio.duration);
             info.audioDetails<<audio;
         }
-        if(type!="video" || info.videoStream>=0 || stream["disposition"].toObject()["attached_pic"].toInt()!=0)continue;
+        if(type!="video" || index!=videoStream)continue;
         int width=stream["width"].toInt(),height=stream["height"].toInt();
-        if(width<=0 || height<=0 || width>32768 || height>32768)continue;
-        double sar=1;const auto ratio=stream["sample_aspect_ratio"].toString().split(':');
-        if(ratio.size()==2 && ratio[1].toDouble()>0 && ratio[0].toDouble()>0)sar=ratio[0].toDouble()/ratio[1].toDouble();
-        double aspect=double(width)*sar/height;
+        const double sar = probeRatio(stream["sample_aspect_ratio"]);
+        double aspect = probeRatio(stream["display_aspect_ratio"]);
+        if (aspect <= 0) aspect = double(width) * (sar > 0 ? sar : 1) / height;
         double rotation=stream["tags"].toObject()["rotate"].toString().toDouble();
         for(const auto &side:stream["side_data_list"].toArray())if(side.toObject().contains("rotation"))rotation=side.toObject()["rotation"].toDouble();
         if(!std::isfinite(rotation) || std::abs(rotation)>360000){error="無效旋轉資訊";return false;}
         const int angle=(qRound(rotation)%360+360)%360;
         if(angle%90!=0){error="暫不支援非直角旋轉影片";return false;}
         if(angle==90 || angle==270){std::swap(width,height);aspect=1/aspect;}
-        if(!std::isfinite(aspect) || aspect<=0){error="無效影片長寬比";return false;}
+        if(!std::isfinite(aspect) || aspect < 1.0 / 32768 || aspect > 32768){error="無效影片長寬比";return false;}
         info.resolution={width+(width%2),height+(height%2)};info.displayAspect=aspect;info.videoStream=index;
+        const auto base = stream["time_base"].toString().split('/');
+        if (base.size() == 2 && base[0].toInt() > 0 && base[1].toInt() > 0)
+            info.videoTimeBase = QStringLiteral("%1:%2").arg(base[0].toInt()).arg(base[1].toInt());
         info.hasVideoStart = readTime(stream, "start_time", "start_pts", false, info.videoStart);
         info.hasVideoDuration = readTime(stream, "duration", "duration_ts", true, info.duration);
     }
-    if(info.videoStream<0){error="無有效影片流（封面圖片不作為影片）";return false;}
+    if(info.videoStream<0){error="無法辨識對應預覽的影片流（封面圖片不作為影片）";return false;}
     const auto format = root["format"].toObject();
     readTime(format, "duration", nullptr, true, info.containerDuration);
-    info.hasOrigin = readTime(format, "start_time", nullptr, false, info.origin);
+    info.hasOrigin = readTime(format, "start_time", nullptr, false, info.origin, &info.originUs);
     output=info;return true;
 }
-QStringList VideoExporter::arguments(const ExportSettings &s,const QString &output) {
-    // Normalize once at input, to the same media-relative clock used by the editor and ASS.
-    QStringList a={"-nostdin","-n","-xerror","-abort_on","empty_output+empty_output_stream","-copyts","-start_at_zero","-i",s.source,"-map",QString("0:%1").arg(s.videoStream)};
-    if(s.audioStream>=0)a<<"-map"<<QString("0:%1").arg(s.audioStream);
-    QString filters="pad=ceil(iw/2)*2:ceil(ih/2)*2";
-    if(s.displayAspect>0)filters+=",setdar="+QString::number(s.displayAspect,'g',12);
-    filters+=",ass=subtitles.ass";
-    a<<"-vf"<<filters<<"-c:v"<<"libx264"<<"-pix_fmt"<<"yuv420p"<<"-crf"<<QString::number(s.crf)<<"-preset"<<"medium";
-    if(s.audioStream>=0)a<<"-c:a"<<"aac";else a<<"-an";
-    a<<"-fps_mode:v:0"<<"passthrough"<<"-avoid_negative_ts"<<"disabled";
-    a<<"-metadata:s:v:0"<<"rotate=0"<<"-progress"<<"pipe:1"<<"-nostats"<<"-movflags"<<"+faststart"<<"-f"<<"mp4"<<output;
+QStringList VideoExporter::arguments(const ExportSettings &s, const QString &output, bool hasOverlay) {
+    // Input clocks share media-relative zero. Overlay frames carry millisecond
+    // timestamps and the primary input determines every output frame timestamp.
+    QStringList a={"-nostdin","-n","-xerror","-abort_on","empty_output+empty_output_stream",
+                   "-copyts","-start_at_zero","-i",s.source};
+    const auto stream = QStringLiteral("0:%1").arg(s.videoStream);
+    QString filters = QStringLiteral("pad=ceil(iw/2)*2:ceil(ih/2)*2");
+    if (s.displayAspect > 0)
+        filters += QStringLiteral(",setdar=dar=%1:max=65535").arg(s.displayAspect, 0, 'g', 12);
+    if (hasOverlay) {
+        a << "-f" << "concat" << "-safe" << "0" << "-protocol_whitelist" << "file"
+          << "-i" << QLatin1String(SubtitleOverlay::manifestName);
+        const auto graph = QStringLiteral("[%1]%2[base];[1:v]format=rgba[caption];"
+            "[base][caption]overlay=eof_action=repeat:repeatlast=1:shortest=0:format=yuv420:alpha=straight[out]")
+            .arg(stream, filters);
+        a << "-filter_complex" << graph << "-map" << "[out]";
+    } else {
+        a << "-map" << stream << "-vf" << filters;
+    }
+    if (s.audioStream >= 0) a << "-map" << QStringLiteral("0:%1").arg(s.audioStream);
+    a << "-c:v" << "libx264" << "-pix_fmt" << "yuv420p" << "-crf" << QString::number(s.crf)
+      << "-preset" << "medium";
+    if (s.audioStream >= 0) a << "-c:a" << "aac";
+    else a << "-an";
+    a << "-fps_mode:v:0" << "passthrough" << "-enc_time_base:v:0" << s.videoTimeBase
+      << "-avoid_negative_ts" << "disabled" << "-metadata:s:v:0" << "rotate=0"
+      << "-progress" << "pipe:1" << "-nostats" << "-movflags" << "+faststart" << "-f" << "mp4" << output;
     return a;
 }
 int VideoExporter::progressValue(const QByteArray &line,qint64 duration) {
@@ -308,7 +249,7 @@ void VideoExporter::consumeOutput() {
             if(ok && timestamp>lastProcessTime){lastProcessTime=timestamp;watchdog->start(inactivityTimeout(QFileInfo(stage==Stage::Decode?tempOutput:settings.source).size(),settings.duration));}
         }
         const int p=progressValue(line,settings.duration);
-        if(p>=0)reportProgress(stage==Stage::Encoding?10+p*65/99:80+p*17/99);
+        if(p>=0)reportProgress(stage==Stage::Encoding?15+p*60/99:80+p*17/99);
     }
     if(pending.size()>65536)pending.clear();
 }
@@ -320,14 +261,15 @@ void VideoExporter::processFinished(int code,QProcess::ExitStatus exitStatus) {
     if (!sourceUnchanged()) { complete(false,"來源影片已變更，請重新探測及確認音軌"); return; }
     if(stage==Stage::SourceProbe){
         ExportMediaInfo media;QString error;
-        if(!parseProbe(capabilities,media,error)){complete(false,error);return;}
+        if(!parseProbe(capabilities,media,error,settings.previewTrack)){complete(false,error);return;}
         media.source = probedSource;
         if(inspectionOnly){const auto serial=jobSerial;complete(true,"來源資訊已讀取");if(jobSerial==serial && !active)emit mediaReady(media);return;}
         sourceMedia = media;
         settings.resolution = media.resolution;
         settings.displayAspect = media.displayAspect;
         settings.videoStream = media.videoStream;
-        // Only the video stream can bound ASS cues. The container is a progress estimate.
+        settings.videoTimeBase = media.videoTimeBase;
+        // Only the video stream can bound caption intervals. The container is a progress estimate.
         settings.videoEnd = media.hasVideoDuration && media.hasVideoStart && media.hasOrigin
                           ? qMax(qint64(0), media.videoStart - media.origin + media.duration) : 0;
         if (media.containerDuration > 0) settings.duration = media.containerDuration;
@@ -346,7 +288,7 @@ void VideoExporter::processFinished(int code,QProcess::ExitStatus exitStatus) {
         stage=Stage::Encoders;emit statusChanged("檢查 FFmpeg…");launch({"-hide_banner","-encoders"});return;
     }
     if(stage==Stage::Encoders){if(!capabilities.contains("libx264") || (settings.audioStream>=0 && !capabilities.contains(" aac "))){complete(false,"FFmpeg 缺少 libx264 或 AAC 編碼器");return;}stage=Stage::Filters;launch({"-hide_banner","-filters"});return;}
-    if(stage==Stage::Filters){if(!capabilities.contains(" ass ") || !capabilities.contains(" pad ") || !capabilities.contains(" setdar ")){complete(false,"FFmpeg 缺少 ass、pad 或 setdar 濾鏡");return;}reportProgress(5);prepareSubtitles();return;}
+    if(stage==Stage::Filters){if(!capabilities.contains(" overlay ") || !capabilities.contains(" format ") || !capabilities.contains(" pad ") || !capabilities.contains(" setdar ")){complete(false,"FFmpeg 缺少 overlay、format、pad 或 setdar 濾鏡");return;}reportProgress(5);prepareSubtitles();return;}
     if(stage==Stage::Encoding){encodedFrames=processFrames;stage=Stage::OutputProbe;emit statusChanged("驗證容器與串流資訊（完整讀取在解碼階段進行）…");reportProgress(76);launch({"-v","error","-show_streams","-show_format","-of","json",tempOutput});return;}
     if(stage==Stage::OutputProbe){
         ExportMediaInfo media;QString error;
@@ -358,7 +300,7 @@ void VideoExporter::processFinished(int code,QProcess::ExitStatus exitStatus) {
         if(!validVideo){complete(false,"輸出影片編碼或像素格式無效");return;}
         const auto timing=timingError(sourceMedia,media,settings.audioStream);
         if(!timing.isEmpty()){complete(false,timing);return;}
-        stage=Stage::Decode;emit statusChanged("完整解碼驗證中，可取消；進度依已解碼時間計算…");reportProgress(80);launch({"-abort_on","empty_output+empty_output_stream","-progress","pipe:1","-nostats","-v","error","-xerror","-nostdin","-i",tempOutput,"-map","0:V:0","-map","0:a?","-fps_mode:v:0","passthrough","-f","null","-"});return;
+        stage=Stage::Decode;emit statusChanged("完整解碼驗證中，可取消；進度依已解碼時間計算…");reportProgress(80);launch({"-abort_on","empty_output+empty_output_stream","-progress","pipe:1","-nostats","-v","error","-xerror","-nostdin","-i",tempOutput,"-map","0:V:0","-map","0:a?","-fps_mode:v:0","passthrough","-enc_time_base:v:0",settings.videoTimeBase,"-f","null","-"});return;
     }
     if (stage == Stage::Decode) {
         if (!diagnostics.trimmed().isEmpty() || encodedFrames <= 0 || processFrames != encodedFrames) {
@@ -496,8 +438,8 @@ void VideoExporter::start(const ExportSettings &s,const QVector<SubtitleItem> &c
     parentIdentity=fileIdentity(targetParent);targetIdentity=targetExisted?fileIdentity(settings.target):QString();
     if(parentIdentity.isEmpty() || (targetExisted && targetIdentity.isEmpty())){complete(false,"無法確認輸出目錄或目標檔案身分");return;}
     settings.executable=resolveExecutable(s.executable);
-    if(settings.executable.isEmpty()){complete(false,"找不到 FFmpeg。請安裝含 libx264、AAC、libass 的 FFmpeg，加入 PATH 或在輸出設定指定執行檔。參閱 doc/guide/README.md。");return;}
-    if(!QFileInfo(s.source).isFile() || sameFile(s.source,s.target) || s.target.isEmpty() || (QFileInfo::exists(s.target)&&!s.overwrite) || (std::find(std::begin(exportQualityCrfs),std::end(exportQualityCrfs),s.crf)==std::end(exportQualityCrfs)) || s.fontSize<12 || s.fontSize>96){complete(false,"來源、輸出路徑或設定無效，禁止覆寫來源影片");return;}
+    if(settings.executable.isEmpty()){complete(false,"找不到 FFmpeg。請安裝含 libx264、AAC 的 FFmpeg，加入 PATH 或在輸出設定指定執行檔。參閱 doc/guide/README.md。");return;}
+    if(!QFileInfo(s.source).isFile() || sameFile(s.source,s.target) || s.target.isEmpty() || (QFileInfo::exists(s.target)&&!s.overwrite) || (std::find(std::begin(exportQualityCrfs),std::end(exportQualityCrfs),s.crf)==std::end(exportQualityCrfs)) || s.style.size<12 || s.style.size>96){complete(false,"來源、輸出路徑或設定無效，禁止覆寫來源影片");return;}
     temp=std::make_unique<QTemporaryDir>(QFileInfo(settings.target).absolutePath()+"/.subtitle-export-XXXXXX");
     if(!temp->isValid()){complete(false,"輸出資料夾不存在或無寫入權限");return;}
     cueSnapshot=cues;trackSnapshot=tracks;
@@ -512,24 +454,31 @@ void VideoExporter::start(const ExportSettings &s,const QVector<SubtitleItem> &c
     launch({"-v","error","-show_streams","-show_format","-of","json",settings.source});
 }
 void VideoExporter::prepareSubtitles() {
-    stage=Stage::Subtitles;reportProgress(7);emit statusChanged("準備字幕…");
+    stage=Stage::Subtitles;reportProgress(7);emit statusChanged("準備透明字幕影像…");
     if(!active || published)return;
     if(cancelled){complete(false,"已取消輸出");return;}
-    struct Result { QString error; };
-    auto result=std::make_shared<Result>();
+    auto result=std::make_shared<SubtitleOverlay::Result>();
     stopGeneration=std::make_shared<std::atomic_bool>(false);
     const auto stop=stopGeneration;
     const auto snapshot=settings;
     const auto serial=jobSerial;
-    const auto subtitlePath=temp->filePath("subtitles.ass");
-    subtitleThread=QThread::create([snapshot,cues=cueSnapshot,tracks=trackSnapshot,stop,result,subtitlePath]{
+    const auto dir=temp->path();
+    subtitleThread=QThread::create([this,snapshot,cues=cueSnapshot,tracks=trackSnapshot,stop,result,dir,serial]{
         try {
-            auto text=ass(cues,tracks,snapshot,result->error,stop.get());
-            if(!result->error.isEmpty() || stop->load())return;
-            QFile file(subtitlePath);const auto bytes=text.toUtf8();
-            if(!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.flush())
-                result->error="字幕暫存檔寫入失敗："+file.errorString();
-        }catch(...){result->error="字幕準備失敗：記憶體不足或文字處理錯誤";}
+            *result=SubtitleOverlay::prepare(dir,cues,tracks,snapshot.style,snapshot.resolution,
+                snapshot.displayAspect,snapshot.videoEnd,stop.get(),{},
+                [this,serial,last=7](int percent) mutable {
+                    const int milestone = 7 + percent * 7 / 100;
+                    if (milestone == last) return;
+                    last = milestone;
+                    QMetaObject::invokeMethod(this, [this,serial,milestone] {
+                        if (active && !cancelled && jobSerial==serial && stage==Stage::Subtitles)
+                            reportProgress(milestone);
+                    }, Qt::QueuedConnection);
+                });
+        } catch (...) {
+            result->error="字幕影像準備失敗：記憶體不足或文字處理錯誤";
+        }
     });
     connect(subtitleThread,&QThread::finished,this,[this,result,serial]{
         if(jobSerial!=serial || !active)return;
@@ -537,7 +486,7 @@ void VideoExporter::prepareSubtitles() {
         if(cancelled){complete(false,"已取消輸出");return;}
         if(!result->error.isEmpty()){complete(false,result->error);return;}
         if (!sourceUnchanged()) { complete(false,"來源影片已變更，請重新探測及確認音軌"); return; }
-        tempOutput=temp->filePath("video.mp4");stage=Stage::Encoding;emit statusChanged("編碼影片…");reportProgress(10);launch(arguments(settings,tempOutput));
+        tempOutput=temp->filePath("video.mp4");stage=Stage::Encoding;emit statusChanged("編碼影片…");reportProgress(15);launch(arguments(settings,tempOutput,result->hasStream));
     });
     subtitleThread->start();
 }
@@ -571,10 +520,11 @@ QString VideoExporter::resolveProbe(const QString &executable) {
     const auto resolved=resolveExecutable(sibling);
     return resolved.isEmpty()?QStandardPaths::findExecutable("ffprobe"):resolved;
 }
-void VideoExporter::inspect(const QString &source,const QString &executable) {
+void VideoExporter::inspect(const QString &source,const QString &executable, ExportVideoTrack track) {
     if(active || subtitleThread || copyTimer || process.state()!=QProcess::NotRunning)return;
     ++jobSerial;active=true;cancelled=false;published=false;commitStarted=false;inspectionOnly=true;
     settings={};settings.source=QFileInfo(source).absoluteFilePath();settings.executable=resolveExecutable(executable);
+    settings.previewTrack=track;
     if(settings.executable.isEmpty()){complete(false,"找不到指定的 FFmpeg，請修正位置後重新讀取音軌");return;}
     probeExecutable=resolveProbe(settings.executable);
     if(probeExecutable.isEmpty()){complete(false,"找不到 FFmpeg／ffprobe，請設定完整套件位置後重新讀取音軌");return;}

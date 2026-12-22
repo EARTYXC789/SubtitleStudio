@@ -18,6 +18,7 @@ class QTimer;
 class TimelineWidget;
 class QLabel;
 class QComboBox;
+class QToolButton;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -76,12 +77,16 @@ private:
     friend struct Week3Checks;
     friend struct Week4Checks;
     QSet<int> activeRows, previewRows;
-    int previewFirst = -1;
     bool previewDirty = true;
-    int updatePreviews(const QSet<int> &rows);
+    SubtitleLookup::ActiveCursor frameCursor;
+    QSet<int> captionRowsAt(qint64 position, bool forPreview);
+    bool cueBefore(int a, int b) const;
+    bool followsFrameTimestamp() const;
+    void updatePreviews(qint64 position);
     QWidget *fullscreenWindow = nullptr;
     VideoPreviewWidget *preview = nullptr;
     QLabel *previewOverflow = nullptr;
+    QToolButton *previewGuides = nullptr;
     void toggleFullscreen();
     void setupEditingActions();
     void editSubtitle();

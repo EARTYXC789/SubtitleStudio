@@ -9,6 +9,7 @@
 #include <atomic>
 #include <QDateTime>
 #include "subtitlemodel.h"
+#include "subtitlerenderer.h"
 class QTimer;
 class QThread;
 struct ExportAudioInfo {
@@ -16,6 +17,11 @@ struct ExportAudioInfo {
     QString language, title;
     qint64 start = 0, duration = 0;
     bool hasStart = false, hasDuration = false;
+};
+struct ExportVideoTrack {
+    int ordinal = -1;
+    int count = 0;
+    QSize codedSize;
 };
 struct SourceFileSnapshot {
     QString path, identity;
@@ -35,8 +41,10 @@ struct ExportMediaInfo {
     QVector<int> audioStreams;
     QVector<ExportAudioInfo> audioDetails;
     qint64 origin = 0, videoStart = 0;
+    qint64 originUs = 0;
     bool hasOrigin = false, hasVideoStart = false, hasVideoDuration = false;
     double displayAspect = 0;
+    QString videoTimeBase = QStringLiteral("1:1000000");
     SourceFileSnapshot source;
 };
 inline constexpr int exportQualityCrfs[] = {18,23,28};
@@ -46,11 +54,14 @@ struct ExportSettings {
     QSize resolution;
     qint64 duration = 0, videoEnd = 0;
     SourceFileSnapshot confirmedSource;
+    ExportVideoTrack previewTrack;
     // -1 auto; -2 mute; nonnegative values are absolute ffprobe stream indices.
     int selectedAudioStream = -1;
     int videoStream = 0, audioStream = -1;
     double displayAspect = 0;
-    int crf = exportQualityCrfs[1], fontSize = 36; // font size at 1080p
+    QString videoTimeBase = QStringLiteral("1:1000000");
+    int crf = exportQualityCrfs[1];
+    SubtitleStyle style;
     bool overwrite = false;
 };
 class VideoExporter : public QObject {
@@ -61,18 +72,17 @@ public:
     bool busy() const { return active; }
     void start(const ExportSettings &, const QVector<SubtitleItem> &, const QVector<SubtitleTrack> &);
     void cancel();
-    void inspect(const QString &source, const QString &executable);
+    void inspect(const QString &source, const QString &executable, ExportVideoTrack track = {});
     static QString resolveProbe(const QString &executable);
     static QString resolveExecutable(const QString &);
-    static bool parseProbe(const QByteArray &, ExportMediaInfo &, QString &error);
+    static bool parseProbe(const QByteArray &, ExportMediaInfo &, QString &error, ExportVideoTrack track = {});
     static QString timingError(const ExportMediaInfo &source, const ExportMediaInfo &output, int audioStream);
     static int inactivityTimeout(qint64 bytes, qint64 duration);
     static QString normalizedTarget(const QString &);
     static QString targetError(const ExportSettings &);
     static bool sameFile(const QString &, const QString &);
     static SourceFileSnapshot sourceSnapshot(const QString &path);
-    static QString ass(const QVector<SubtitleItem> &, const QVector<SubtitleTrack> &, const ExportSettings &, QString &error, const std::atomic_bool *cancel = nullptr);
-    static QStringList arguments(const ExportSettings &, const QString &output);
+    static QStringList arguments(const ExportSettings &, const QString &output, bool hasOverlay);
     static int progressValue(const QByteArray &, qint64);
 signals:
     void mediaReady(const ExportMediaInfo &);

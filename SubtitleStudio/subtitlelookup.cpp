@@ -7,7 +7,8 @@
 #include <QHash>
 #include <QSet>
 void SubtitleLookup::rebuild(const QVector<SubtitleItem> &items, const QVector<SubtitleTrack> &tracks) {
-        allEvents.clear(); activeRows.clear(); eventCursor=0; lastTime=-1;
+        allEvents.clear();
+        ++revision;
         for (int i=0; i<items.size(); ++i) {
             allEvents.append({items[i].startMs,i,true});
             allEvents.append({items[i].endMs,i,false});
@@ -31,12 +32,22 @@ void SubtitleLookup::rebuild(const QVector<SubtitleItem> &items, const QVector<S
 }
 
 QSet<int> SubtitleLookup::findAll(qint64 time) {
-        if (time < lastTime) { activeRows.clear(); eventCursor=0; }
-        while (eventCursor < allEvents.size() && allEvents[eventCursor].time <= time) {
-            const auto &e=allEvents[eventCursor++];
-            if(e.start)activeRows.insert(e.row);else activeRows.remove(e.row);
+    return findAll(time, playhead);
+}
+
+QSet<int> SubtitleLookup::findAll(qint64 time, ActiveCursor &position) const {
+        if (position.owner != this || position.revision != revision || time < position.lastTime) {
+            position.owner = this;
+            position.revision = revision;
+            position.rows.clear();
+            position.nextEvent = 0;
         }
-        lastTime=time; return activeRows;
+        while (position.nextEvent < allEvents.size() && allEvents[position.nextEvent].time <= time) {
+            const auto &e=allEvents[position.nextEvent++];
+            if(e.start)position.rows.insert(e.row);else position.rows.remove(e.row);
+        }
+        position.lastTime=time;
+        return position.rows;
 }
 
 int SubtitleLookup::find(qint64 time) {

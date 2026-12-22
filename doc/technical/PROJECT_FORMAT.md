@@ -1,4 +1,4 @@
-# Project format — v2.0.3-beta
+# Project format — v2.0.4-beta
 
 `.ssp` contains UTF-8 JSON. `format` is `SubtitleStudioProject`; `schemaVersion`
 is the integer 1, independent of application version. Unsupported schemas are
@@ -83,3 +83,5 @@ and ASS time rounding affect only the temporary export copy.
 v2.0.1-beta keeps schema 1 unchanged. Refactoring the codec into projectfile.cpp
 changes translation-unit boundaries only. Export-specific metadata, selected audio
 and job snapshots remain outside SSP; source cue IDs, times and order stay intact.
+
+The v2.0.4-beta 1080p reference subtitle size is a local application preference in QSettings. It requires no SSP or SRT field, and the schema remains 1.

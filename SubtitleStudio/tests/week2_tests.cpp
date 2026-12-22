@@ -96,7 +96,7 @@ struct Week2Checks {
         w.refreshTable(); w.seek(1500);
         check(waitFor([&] { return video->captionLayout().boxes.value(0).caption.text == w.subtitles[0].text; }),
               "sample first subtitle visible");
-        const QRect fit = video->videoRect();
+        const QRectF fit(QPointF(), video->captionLayout().reference);
         const auto box = video->captionLayout().boxes.first().rect;
         check(fit.contains(box) && box.width() < fit.width(), "caption border follows text inside the video");
         const QString capture = qEnvironmentVariable("WEEK2_CAPTURE");

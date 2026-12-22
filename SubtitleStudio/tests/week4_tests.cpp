@@ -50,10 +50,11 @@ static void run() {
     for (const auto &bounds : {QRect(0, 0, 320, 180), QRect(0, 0, 900, 506)}) {
         for (const auto &source : {QSize(720, 1280), QSize(640, 480), QSize(1280, 720)}) {
             const auto fit = AspectRatioWidget::fitRect(bounds, source);
-            const auto layout = VideoPreviewWidget::layoutCaptions(fit, w.font(), w.preview->captions());
+            const auto layout = SubtitleRenderer::layout(double(source.width()) / source.height(),
+                                                         w.preview->subtitleStyle(), w.preview->captions());
             check(bounds.contains(fit) && !layout.overflow && layout.boxes.size() == 1,
                   "portrait, 4:3 and 16:9 previews fit in logical coordinates");
-            check(fit.contains(layout.boxes.first().rect), "Unicode multiline caption is contained");
+            check(QRectF(QPointF(),layout.reference).contains(layout.boxes.first().rect), "Unicode multiline caption is contained");
         }
     }
     check(w.preview->videoRect().isEmpty() && w.preview->captionLayout().boxes.isEmpty(),

@@ -1,7 +1,5 @@
 #include "videopreviewwidget.h"
-#include "aspectratiowidget.h"
-
-#include <QFontMetrics>
+#include <cmath>
 #include <QMutex>
 #include <QPainter>
 #include <QResizeEvent>
@@ -19,11 +17,13 @@ struct VideoPreviewWidget::FrameQueue {
 };
 
 namespace {
-constexpr int horizontalPadding = 9;
-constexpr int verticalPadding = 4;
-constexpr int gap = 6;
+struct Presentation {
+    QImage image;
+    double aspect = 0;
+    qint64 timestampUs = -1;
+};
 
-QImage presentationImage(const QVideoFrame &frame)
+Presentation presentationImage(const QVideoFrame &frame)
 {
     auto image = frame.toImage();
     if (image.isNull()) return {};
@@ -46,14 +46,20 @@ QImage presentationImage(const QVideoFrame &frame)
     if (format.scanLineDirection() == QVideoFrameFormat::BottomToTop)
         surface = QTransform::fromScale(1, -1) * surface;
     const auto viewport = QImage::trueMatrix(surface, frame.width(), frame.height()).mapRect(format.viewport());
+    // Qt's FFmpeg backend incorporates SAR in the delivered frame geometry.
+    // Use the transformed visible viewport, independent of raster allocation.
     const auto crop = viewport.intersected(image.rect());
     if (crop.isEmpty()) return {};
+    QSize visible = crop.size();
     if (crop != image.rect()) image = image.copy(crop);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    if (rotation) image = image.transformed(QTransform().rotate(rotation));
+    if (rotation) {
+        image = image.transformed(QTransform().rotate(rotation));
+        if (rotation % 180 != 0) visible.transpose();
+    }
     if (frame.mirrored()) image = image.mirrored(true, false);
 #endif
-    return image;
+    return {image, double(visible.width()) / visible.height(), frame.startTime()};
 }
 }
 
@@ -71,7 +77,10 @@ VideoPreviewWidget::VideoPreviewWidget(QWidget *parent) : QWidget(parent)
 
 VideoPreviewWidget::~VideoPreviewWidget()
 {
-    setFramesEnabled(false);
+    {
+        QMutexLocker locker(&queue->lock);
+        queue->enabled = false;
+    }
     delete sink;
     converter.quit();
     converter.wait();
@@ -79,6 +88,8 @@ VideoPreviewWidget::~VideoPreviewWidget()
 
 void VideoPreviewWidget::replaceSink()
 {
+    probedAspect = 0;
+    frameOriginKnown = false;
     setFramesEnabled(false);
     delete sink;
     sink = new QVideoSink(this);
@@ -114,8 +125,7 @@ void VideoPreviewWidget::clearFrame()
         queue->latest = {};
         queue->pending = false;
     }
-    image = {};
-    updateLayout();
+    updateFrame({}, 0);
 }
 
 void VideoPreviewWidget::consumeFrame()
@@ -134,100 +144,111 @@ void VideoPreviewWidget::consumeFrame()
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
     // These Qt versions can use a buffer's thread-affine QRhi in toImage.
     if (frame.handleType() == QVideoFrame::RhiTextureHandle) {
-        image = presentationImage(frame);
-        updateLayout();
+        auto converted = presentationImage(frame);
+        updateFrame(std::move(converted.image), converted.aspect, converted.timestampUs);
         return;
     }
 #endif
     converting = true;
     QMetaObject::invokeMethod(worker, [this, mailbox = queue, generation, frame] {
         auto converted = presentationImage(frame);
-        QMetaObject::invokeMethod(this, [this, mailbox, generation, converted = std::move(converted)] {
+        QMetaObject::invokeMethod(this, [this, mailbox, generation, converted = std::move(converted)]() mutable {
             converting = false;
-            if (framesEnabled && mailbox == queue && generation == queue->generation) {
-                const auto previousSize = image.size();
-                image = converted;
-                if (previousSize != image.size()) updateLayout();
-                else update();
-            }
+            if (framesEnabled && mailbox == queue && generation == queue->generation)
+                updateFrame(std::move(converted.image), converted.aspect, converted.timestampUs);
             consumeFrame();
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
 
-void VideoPreviewWidget::setCaptions(const QVector<Caption> &captions)
+void VideoPreviewWidget::setCaptions(const QVector<RenderCaption> &captions)
 {
     if (cues == captions) return;
     cues = captions;
     updateLayout();
 }
 
-QRect VideoPreviewWidget::videoRect() const
+double VideoPreviewWidget::displayAspect() const
 {
-    return image.isNull() ? QRect() : AspectRatioWidget::fitRect(rect(), image.size());
+    if (image.isNull()) return 0;
+    return probedAspect > 0 ? probedAspect : frameAspect;
 }
 
-VideoPreviewWidget::Layout VideoPreviewWidget::layoutCaptions(
-    const QRect &area, const QFont &baseFont, const QVector<Caption> &captions)
+qint64 VideoPreviewWidget::presentedPosition() const
 {
-    Layout result{baseFont, {}, false};
-    if (area.isEmpty() || captions.isEmpty()) return result;
-    constexpr int minFont = 10;
-    const int textWidth = area.width() * 9 / 10 - 2 * horizontalPadding;
-    const int budget = area.height();
-    if (textWidth <= 0) {
-        result.overflow = true;
-        return result;
+    if (frameTimestampUs == -1) return -1;
+    qint64 relative = frameTimestampUs;
+#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
+    // The older desktop Qt FFmpeg renderer publishes decoder PTS in source
+    // time. Qt 6.8 publishes media-relative track time.
+    static const auto backend = qgetenv("QT_MEDIA_BACKEND").toLower();
+    if (backend.isEmpty() || backend == "ffmpeg") {
+        if (!frameOriginKnown) return -1;
+        relative -= frameOriginUs;
     }
-    auto fit = [&](int pixels, const QVector<Caption> &input, Layout &output) {
-        output.boxes.clear();
-        output.font.setPixelSize(pixels);
-        const QFontMetrics metrics(output.font);
-        int height = 0;
-        for (const auto &caption : input) {
-            int flags = Qt::AlignCenter | Qt::TextWordWrap;
-            const QRect textRect(0, 0, textWidth, budget);
-            auto bounds = metrics.boundingRect(textRect, flags, caption.text);
-            if (bounds.width() > textWidth) {
-                flags = Qt::AlignCenter | Qt::TextWrapAnywhere;
-                bounds = metrics.boundingRect(textRect, flags, caption.text);
-            }
-            const int innerWidth = qBound(1, bounds.width(), textWidth);
-            bounds = metrics.boundingRect(QRect(0, 0, innerWidth, budget), flags, caption.text);
-            const int spacing = output.boxes.isEmpty() ? 0 : gap;
-            const qint64 needed = qint64(bounds.height()) + 2 * verticalPadding;
-            if (bounds.width() > innerWidth || needed > budget - height - spacing) continue;
-            output.boxes.append(CaptionBox{caption, QRect(0, 0, innerWidth + 2 * horizontalPadding,
-                                                          int(needed)), flags});
-            height += spacing + int(needed);
-        }
-        return height;
-    };
-    int used = fit(minFont, captions, result);
-    QVector<Caption> selected;
-    for (const auto &box : result.boxes) selected.append(box.caption);
-    Layout larger{baseFont, {}, false};
-    for (int pixels = qBound(minFont, budget / 16, 24); pixels > minFont && !selected.isEmpty(); --pixels) {
-        const int height = fit(pixels, selected, larger);
-        if (larger.boxes.size() == selected.size()) {
-            result = std::move(larger);
-            used = height;
-            break;
-        }
-    }
-    int y = area.y() + budget - used - qMin(10, budget - used);
-    for (auto &box : result.boxes) {
-        box.rect.moveTo(area.x() + (area.width() - box.rect.width()) / 2, y);
-        y += box.rect.height() + gap;
-    }
-    result.overflow = result.boxes.size() < captions.size();
-    return result;
+#endif
+    return relative >= 0 ? relative / 1000 : -1;
+}
+
+void VideoPreviewWidget::setFrameClockOrigin(qint64 originUs, bool known)
+{
+    frameOriginUs = originUs;
+    frameOriginKnown = known;
+    emit framePresented();
+}
+
+void VideoPreviewWidget::setDisplayAspect(double dar)
+{
+    const double next = std::isfinite(dar) && dar > 0 ? dar : 0;
+    if (probedAspect == next) return;
+    probedAspect = next;
+    updateLayout();
+}
+
+void VideoPreviewWidget::setSubtitleSize(int size)
+{
+    size = qBound(12, size, 96);
+    if (style.size == size) return;
+    style.size = size;
+    updateLayout();
+}
+
+void VideoPreviewWidget::setEditingGuides(bool visible)
+{
+    if (editingGuides == visible) return;
+    editingGuides = visible;
+    emit guidesChanged();
+    update();
+}
+
+void VideoPreviewWidget::setSelectedCaptions(const QVector<quint64> &selected)
+{
+    selectedIds = selected;
+    if (editingGuides) update();
+}
+
+QRectF VideoPreviewWidget::videoRect() const
+{
+    return SubtitleRenderer::fit(QRectF(rect()), displayAspect());
+}
+
+void VideoPreviewWidget::updateFrame(QImage frame, double presentationAspect, qint64 timestampUs)
+{
+    const double previous = displayAspect();
+    image = std::move(frame);
+    frameAspect = presentationAspect;
+    frameTimestampUs = image.isNull() ? -1 : timestampUs;
+    emit framePresented();
+    if (previous != displayAspect()) updateLayout();
+    else update();
 }
 
 void VideoPreviewWidget::updateLayout()
 {
     const bool overflow = layout.overflow;
-    layout = layoutCaptions(videoRect(), font(), cues);
+    layout = image.isNull() ? SubtitleLayout{} : SubtitleRenderer::layout(displayAspect(), style, cues);
+    subtitleRaster = {};
+    rasterSize = {};
     if (layout.overflow != overflow) emit overflowChanged(layout.overflow);
     update();
 }
@@ -235,7 +256,7 @@ void VideoPreviewWidget::updateLayout()
 void VideoPreviewWidget::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    updateLayout();
+    update();
 }
 
 void VideoPreviewWidget::paintEvent(QPaintEvent *)
@@ -247,13 +268,14 @@ void VideoPreviewWidget::paintEvent(QPaintEvent *)
     painter.setClipRect(area);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(area, image);
-    painter.setFont(layout.font);
-    for (const auto &box : layout.boxes) {
-        painter.setPen(Qt::white);
-        painter.drawText(box.rect.adjusted(horizontalPadding, verticalPadding,
-                                          -horizontalPadding, -verticalPadding),
-                         box.flags, box.caption.text);
-        painter.setPen(box.caption.color);
-        painter.drawRect(box.rect.adjusted(0, 0, -1, -1));
+    if (!layout.boxes.isEmpty()) {
+        const QSize target = (area.size() * devicePixelRatioF()).toSize();
+        if (rasterSize != target) {
+            subtitleRaster = SubtitleRenderer::rasterize(layout, target);
+            rasterSize = target;
+        }
+        if (!subtitleRaster.isNull()) painter.drawImage(area, subtitleRaster);
+        else SubtitleRenderer::paint(painter, layout, area);
+        if (editingGuides) SubtitleRenderer::paintGuides(painter, layout, area, selectedIds);
     }
 }

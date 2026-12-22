@@ -1,4 +1,4 @@
-# Subtitle Studio — v2.0.3-beta
+# Subtitle Studio — v2.0.4-beta
 
 Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接編輯的多軌時間軸、影片播放、SRT 交換、多字幕同步及全螢幕預覽。
 
@@ -9,11 +9,11 @@ Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接�
 - [靜態檢查與待驗收清單](doc/verification/TEST_REPORT.md)
 - [架構與資料流](doc/technical/ARCHITECTURE.md)
 - [更新紀錄](doc/history/CHANGELOG.md)
-- [v2.0.3-beta 開發日誌](doc/verification/V2_0_3_DEVELOPMENT.md)
+- [v2.0.4-beta 開發日誌](doc/verification/V2_0_4_DEVELOPMENT.md)
 
-多軌貼上須載入有效影片，並保留軌道間距。影片與多軌字幕由同一個預覽元件繪製。字幕置於影片實際畫面底部中央，依文字大小描框，空間不足時可放大預覽或切換全螢幕。
+預覽與 MP4 輸出使用同一套 Qt 字幕排版與繪製。字級預設 36，以 1080p 顯示高度為基準。切換「編輯外框」可查看輸出樣式，字級可在輸出設定中即時預覽。
 
-影片輸出在探測及提交時檢查來源身分，使用單一音訊選單，並完整解碼輸出檔與比對影格數。缺少可靠的來源影片流時長時，結果會標記時長未知。
+FFmpeg 將帶有毫秒時間戳的透明字幕影像合成到影片，保留可變影格率及影音相對時間。請使用包含 libx264、AAC、PNG、concat 和 overlay 的 FFmpeg 套件（含 ffprobe）。
 
 本版依開發限制未執行建置、測試或啟動應用程式，僅做靜態檢查。本版包含 FFmpeg 影片輸出；不包含剪輯或自動儲存。
 
