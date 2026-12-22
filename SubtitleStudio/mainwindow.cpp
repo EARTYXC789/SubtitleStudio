@@ -1,3 +1,7 @@
+#include "videoexporter.h"
+#include <QSettings>
+#include <QSpinBox>
+#include <QProgressDialog>
 #include <QMediaPlayer>
 #include <QLabel>
 #include <QPushButton>
@@ -137,6 +141,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         "QSplitter::handle { background:#394657; }"
         "QSplitter::handle:hover { background:#60a5fa; }"
         "QToolTip { color:#edf1f7; background:#303a49; border:1px solid #46556a; }"));
+    exporter = new VideoExporter(this);
+    videoExportAction = ui->fileMenu->addAction(tr("輸出影片…"));
+    videoExportAction->setObjectName("actionExportVideo");
+    videoExportAction->setEnabled(false);
+    connect(videoExportAction, &QAction::triggered, this, &MainWindow::exportVideo);
     setupPlayer();
     qApp->installEventFilter(this);
 
@@ -453,6 +462,10 @@ void MainWindow::removeSubtitle()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (exporter && exporter->busy()) {
+        if(QMessageBox::question(this,tr("正在輸出"),tr("取消輸出？清理完成後請再次關閉。"))==QMessageBox::Yes)exporter->cancel();
+        event->ignore(); return;
+    }
     if (!confirmChanges()) { event->ignore(); return; }
     if(fullscreenWindow)toggleFullscreen();
     event->accept();
@@ -1054,6 +1067,7 @@ bool MainWindow::videoReady() const {
 }
 void MainWindow::updatePlaybackUiState() {
     bool ready = videoReady();
+    if(videoExportAction)videoExportAction->setEnabled(ready && !exporter->busy());
     findChild<QToolButton*>("fullscreenButton")->setEnabled(ready);
     ui->actionAddCue->setEnabled(ready); ui->addCueButton->setEnabled(ready);
     ui->playPauseButton->setEnabled(ready);
@@ -1491,4 +1505,32 @@ void MainWindow::showTimelineMenu(const QPoint &global,int row,qint64 time,quint
     updateMenu();
     if(row>=0)menu.addAction(findChild<QAction*>("actionSplitCue"));
     menu.exec(global);
+}
+void MainWindow::exportVideo() {
+    if(!videoReady() || exporter->busy())return;
+    QDialog dialog(this);dialog.setWindowTitle(tr("輸出 MP4 影片"));QFormLayout layout(&dialog);
+    QLineEdit target(QFileInfo(videoPath).absolutePath()+"/"+QFileInfo(videoPath).completeBaseName()+"-subtitled.mp4");
+    QPushButton browse(tr("選擇輸出位置…"));layout.addRow(tr("輸出檔案"),&target);layout.addRow(&browse);
+    connect(&browse,&QPushButton::clicked,&dialog,[&]{auto path=QFileDialog::getSaveFileName(&dialog,tr("輸出影片"),target.text(),"MP4 (*.mp4)");if(!path.isEmpty())target.setText(path);});
+    QSettings preferences;QLineEdit executable(preferences.value("export/ffmpeg").toString());executable.setPlaceholderText(tr("留空使用 PATH"));
+    QPushButton choose(tr("選擇 FFmpeg 執行檔…"));layout.addRow(tr("FFmpeg"),&executable);layout.addRow(&choose);
+    connect(&choose,&QPushButton::clicked,&dialog,[&]{auto path=QFileDialog::getOpenFileName(&dialog,tr("FFmpeg 執行檔"));if(!path.isEmpty())executable.setText(path);});
+    QLabel help(tr("安裝含 libx264、AAC、libass 的 FFmpeg，加入 PATH 或指定位置。說明：doc/guide/README.md"));help.setWordWrap(true);layout.addRow(&help);
+    QComboBox quality;quality.addItem(tr("高畫質"),18);quality.addItem(tr("標準畫質"),23);quality.addItem(tr("較小檔案"),28);quality.setCurrentIndex(1);layout.addRow(tr("畫質"),&quality);
+    QSpinBox font;font.setRange(12,96);font.setValue(36);layout.addRow(tr("字幕字級（1080p 基準）"),&font);
+    QCheckBox audio(tr("保留原始音訊（AAC）"));audio.setChecked(true);layout.addRow(&audio);
+    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);buttons.button(QDialogButtonBox::Ok)->setText(tr("開始輸出"));layout.addRow(&buttons);
+    connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    preferences.setValue("export/ffmpeg",executable.text().trimmed());
+    ExportSettings s;s.source=videoPath;s.target=target.text();s.executable=executable.text().trimmed();s.crf=quality.currentData().toInt();s.fontSize=font.value();s.audio=audio.isChecked();s.duration=player->duration();
+    auto *video=ui->videoSurface->findChild<QVideoWidget*>();if(video)s.resolution=video->videoSink()->videoSize();
+    if(VideoExporter::sameFile(s.source,s.target)){QMessageBox::warning(this,tr("無法輸出"),tr("不得覆寫來源影片"));return;}
+    if(QFileInfo::exists(s.target)){if(QMessageBox::question(this,tr("覆寫確認"),tr("確認取代既有目標檔案？"))!=QMessageBox::Yes)return;s.overwrite=true;}
+    auto *progress=new QProgressDialog(tr("檢查 FFmpeg 並輸出影片…"),tr("取消輸出"),0,100,this);
+    progress->setWindowModality(Qt::WindowModal);progress->setAutoClose(false);progress->setAutoReset(false);progress->show();
+    connect(progress,&QProgressDialog::canceled,exporter,&VideoExporter::cancel);
+    connect(exporter,&VideoExporter::progress,progress,&QProgressDialog::setValue);
+    connect(exporter,&VideoExporter::finished,progress,[this,progress](bool ok,const QString &message){progress->close();progress->deleteLater();updatePlaybackUiState();if(ok)QMessageBox::information(this,tr("影片輸出"),message);else QMessageBox::warning(this,tr("影片輸出"),message);});
+    videoExportAction->setEnabled(false);exporter->start(s,subtitles,tracks);
 }

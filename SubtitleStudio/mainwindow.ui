@@ -17,7 +17,7 @@
       </size>
     </property>
     <property name="windowTitle">
-      <string>Subtitle Studio v1.5.2-beta</string>
+      <string>Subtitle Studio v2.0.0-beta</string>
     </property>
     <property name="styleSheet">
       <string>QMainWindow, QWidget#centralwidget { background: #191e26; }

@@ -153,3 +153,10 @@
 - 根據原生量測，略過完全相同且被遮住的繪圖矩形；10000 筆完全重疊，100 次拖曳預覽重繪由 13532 ms 至 438 ms（非 FPS 保證）。
 - 全新 CMake/Ninja Debug 與 qmake Release 成功；保留 7 組測試，擴充 track_tests，CTest 7/7、5.48 秒；原生自動化回歸成功，非完整人工驗收。
 - SRT 仍不保存軌道 metadata，提示與取消／安全儲存行為保留；未新增專案格式、Undo/Redo 或影片輸出。人工待驗收與效能範圍見 TEST_REPORT.md。
+
+## v2.0.0-beta
+
+- 新增獨立 VideoExporter：QProcess 非同步功能檢查與 MP4 H.264/AAC 輸出。
+- 新增多軌 ASS 定位、輸出設定、進度、取消及暫存提交錯誤處理。
+- 修正 UI 殘留版本；專案 schema 1 與編輯行為保持不變。
+- 僅靜態審閱；未編譯、建置或執行測試／FFmpeg。

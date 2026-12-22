@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 1.5.3 LANGUAGES CXX)
+project(SubtitleStudio VERSION 2.0.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -14,6 +14,7 @@ set(QT_VERSION_MAJOR 6)
 set(QT_VERSION ${Qt6_VERSION})
 
 set(PROJECT_SOURCES
+        videoexporter.cpp videoexporter.h
         main.cpp
         mainwindow.cpp
         timelinewidget.cpp timelinewidget.h
@@ -129,4 +130,14 @@ if(BUILD_TESTING)
     target_link_libraries(undo_tests PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets)
     add_test(NAME undo_tests COMMAND undo_tests -platform offscreen)
     set_tests_properties(undo_tests PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING)
+ foreach(t week1_tests week2_tests week3_tests week4_tests gui_layout_tests player_tests track_tests undo_tests)
+  target_sources(${t} PRIVATE videoexporter.cpp videoexporter.h)
+ endforeach()
+ add_executable(export_tests tests/export_tests.cpp videoexporter.cpp videoexporter.h)
+ target_include_directories(export_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+ target_link_libraries(export_tests PRIVATE Qt6::Widgets)
+ add_test(NAME export_tests COMMAND export_tests -platform offscreen)
 endif()

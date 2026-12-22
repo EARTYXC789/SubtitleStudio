@@ -10,6 +10,8 @@
 #include <QHash>
 #include <QSet>
 #include "projectfile.hpp"
+class VideoExporter;
+class QAction;
 class QMediaPlayer;
 class QTimer;
 class TimelineWidget;
@@ -133,6 +135,9 @@ private:
     QVector<SubtitleItem> subtitles;
     QString currentPath;
     bool modified = false;
+    VideoExporter *exporter = nullptr;
+    QAction *videoExportAction = nullptr;
+    void exportVideo();
     Ui::MainWindow *ui;
 };
 

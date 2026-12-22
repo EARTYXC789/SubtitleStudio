@@ -1,3 +1,4 @@
+#include "videoexporter.h"
 #include "mainwindow.h"
 #include "aspectratiowidget.h"
 #include "timelinewidget.h"
@@ -29,6 +30,9 @@ static void run() {
     check(qAbs(r.center().x()-container.center().x())<=1&&qAbs(r.center().y()-container.center().y())<=1,"Fit centered");
  }
  MainWindow w;w.show();QApplication::processEvents();
+ auto *exportAction=w.findChild<QAction*>("actionExportVideo");
+ check(exportAction && !exportAction->isEnabled(),"no video export disabled");
+ w.exportVideo();check(!w.exporter->busy(),"direct export guarded without video");
  auto *add=w.findChild<QAction*>("actionAddCue");
  check(!add->isEnabled(),"empty add disabled");
  for(int key : {Qt::Key_F1,Qt::Key_F2}) {

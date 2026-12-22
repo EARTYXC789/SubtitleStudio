@@ -1,4 +1,4 @@
-# 架構與資料流 — v1.5.3-beta
+# 架構與資料流 — v2.0.0-beta
 
 MainWindow 擁有唯一可編輯的 `QVector<SubtitleItem>` 與 `QVector<SubtitleTrack>`、穩定 ID 配置器、專案路徑與影片來源。表格、時間軸、預覽和查找索引皆由此模型更新；表格不開啟排序。`StudioProject` 是儲存／載入邊界的值物件，不是第二份持續同步的編輯模型。
 
@@ -64,10 +64,24 @@ TimelineWidget 滾輪以 rawTimeAt 記住錨點，再調整比例及水平位置
 
 本版僅靜態檢查宣告／定義、訊號連線、來源清單與生命週期；沒有執行建置或測試。
 
-## v1.5.3-beta
+## v2.0.0-beta
 
 字幕外框依文字與內距獨立量測，最大為 Fit 影片寬度 90%，最低字型 10 logical pixels。略過無法容納的字幕後繼續排列，保留溢出提示。無有效影片時禁止剪下，保留複製及文字編輯器原生操作。一般及全螢幕共用排列邏輯；schema 1 與 SRT 不變。
 
 未來版本待處理：影片搬移後自動搜尋及立即重新連結；不同路徑重新連結時保留播放位置。
 
 本版僅靜態檢查，未建置或執行測試。
+
+## v2.0.0-beta export architecture
+
+VideoExporter owns an asynchronous QProcess and per-job QTemporaryDir in the target
+folder. Encoder and filter discovery have a 15-second watchdog. Independent argv
+values avoid shell quoting; the ASS filter uses a fixed relative ASCII filename
+in its working directory, avoiding filter-path escaping entirely.
+MainWindow supplies immutable cue/track/settings copies and a modal progress UI.
+ASS segments use half-open event intervals and stable track/start order, with
+explicit top-center coordinates. Text is white with black outline; editor overlays
+are never included. QSaveFile copies the validated MP4 in event-loop chunks and
+commits atomically; direct-write fallback is disabled. Failure/cancellation retains
+existing targets. Success requires normal process exit, MP4 header and commit.
+No runtime verification was performed for this release.

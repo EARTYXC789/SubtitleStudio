@@ -1,4 +1,4 @@
-# Project format — v1.5.3-beta
+# Project format — v2.0.0-beta
 
 `.ssp` contains UTF-8 JSON. `format` is `SubtitleStudioProject`; `schemaVersion`
 is the integer 1, independent of application version. Unsupported schemas are
@@ -67,10 +67,15 @@ names. Colors are derived from IDs and are not serialized. Existing zoom values
 1..1000000 remain readable; normal wheel zoom is 1..1000 subject to the safe integer
 scroll range. Fullscreen and clipboard state are not stored in projects.
 
-## v1.5.3-beta
+## v2.0.0-beta
 
 字幕外框依文字與內距獨立量測，最大為 Fit 影片寬度 90%，最低字型 10 logical pixels。略過無法容納的字幕後繼續排列，保留溢出提示。無有效影片時禁止剪下，保留複製及文字編輯器原生操作。一般及全螢幕共用排列邏輯；schema 1 與 SRT 不變。
 
 未來版本待處理：影片搬移後自動搜尋及立即重新連結；不同路徑重新連結時保留播放位置。
 
 本版僅靜態檢查，未建置或執行測試。
+
+Video export in v2.0.0-beta does not change schema 1. Export settings are local
+QSettings preferences, not project fields. Cue IDs, track IDs, millisecond times,
+undo history and dirty state are never rewritten by export. Duration clipping
+and ASS time rounding affect only the temporary export copy.
