@@ -1,6 +1,6 @@
-# Subtitle Studio v2.2.0-beta
+# Subtitle Studio v2.3.0-beta
 
-Qt Designer / C++17 多軌字幕編輯器，採用黑灰無縫 FILL 工作區、傳統選單列、左側 16:9 Fit 影片預覽、右側時間排序字幕清單（含滑出式符號快捷樣式列）與下方多軌時間軸。
+Qt Designer / C++17 多軌字幕編輯器，採用黑灰無縫 FILL 工作區、傳統選單列、左側 16:9 Fit 影片預覽、右側時間排序字幕清單（含滑出式符號快捷樣式列）與下方多軌時間軸。`v2.3.0-beta` 進一步將正式原始碼整併為 19 個高內聚模組檔（完整保留 6 個 `.ui` 檔）。
 
 ## 建置
 
@@ -8,13 +8,13 @@ Qt Designer / C++17 多軌字幕編輯器，採用黑灰無縫 FILL 工作區、
 
 ```powershell
 $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\Ninja;" + $env:PATH
-& C:/Qt/Tools/CMake_64/bin/cmake.exe -S SubtitleStudio -B SubtitleStudio/build-v220-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:/Qt/6.11.2/mingw_64
-& C:/Qt/Tools/CMake_64/bin/cmake.exe --build SubtitleStudio/build-v220-debug -j 4
-& C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir SubtitleStudio/build-v220-debug --output-on-failure
-& ./SubtitleStudio/build-v220-debug/SubtitleStudio.exe
+& C:/Qt/Tools/CMake_64/bin/cmake.exe -S SubtitleStudio -B SubtitleStudio/build-v230-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:/Qt/6.11.2/mingw_64
+& C:/Qt/Tools/CMake_64/bin/cmake.exe --build SubtitleStudio/build-v230-debug -j 4
+& C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir SubtitleStudio/build-v230-debug --output-on-failure
+& ./SubtitleStudio/build-v230-debug/SubtitleStudio.exe
 ```
 
-也可由 Qt Creator 開啟 `CMakeLists.txt` 或 `SubtitleStudio.pro`。`qmake` 請使用全新建置目錄執行 `qmake ../SubtitleStudio.pro CONFIG+=release`，再執行 `mingw32-make -j4 release`。部署其他電腦需使用相同 kit 的 `windeployqt`；無 Qt 電腦的部署仍待驗證。本版已完成 Windows 11 + Qt 6.11.2 實機建置、`qmake` 檢查、CTest 10/10 與真實 FFmpeg MP4 輸出驗收，詳見 [TEST_REPORT.md](../verification/TEST_REPORT.md) 與 [V2_2_0_GUI_VERIFICATION.md](../verification/V2_2_0_GUI_VERIFICATION.md)。
+也可由 Qt Creator 開啟 `CMakeLists.txt` 或 `SubtitleStudio.pro`。`qmake` 請使用全新獨立建置目錄執行 `qmake ../SubtitleStudio.pro CONFIG+=release`，再執行 `mingw32-make -j4 release`。部署其他電腦需使用相同 kit 的 `windeployqt`；無 Qt 電腦的部署仍待驗證。本版已完成 Windows 11 + Qt 6.11.2 實機建置、`qmake` 檢查與 CTest 10/10 通過（GUI／FFmpeg 實機驗收沿用 v2.2.0-beta 結果），詳見 [TEST_REPORT.md](../verification/TEST_REPORT.md) 與 [V2_2_0_GUI_VERIFICATION.md](../verification/V2_2_0_GUI_VERIFICATION.md)。
 
 ## v2.2.0-beta 介面與操作重點
 

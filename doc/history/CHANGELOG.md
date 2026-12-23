@@ -1,5 +1,16 @@
 # SubtitleStudio 版本紀錄
 
+## v2.3.0-beta
+
+- **正式原始碼模組整併（32 → 19 個 `.h/.cpp` 檔，減少 13 檔）**：在不變更任何功能行為、公開 API、SSP Schema 2 與 6 個 Qt Designer `.ui` 檔的前提下，依領域職責合併微型檔案：
+  - `subtitlemodel.h/.cpp`：整合 `version.h`、`trackcolor.h`、`subtitlestyle.h/.cpp`、`subtitlelookup.h/.cpp`（-6 檔）。
+  - `projectfile.h/.cpp`：整合 `srtfilehandler.h/.cpp`（-2 檔）。
+  - `studiotheme.h/.cpp`：整合 `studioicons.h/.cpp` 並統一收入 `StudioIcons::paletteIcon()`（-2 檔）。
+  - `videopreviewwidget.h`：整合 `aspectratiowidget.h`，同步更新 `mainwindow.ui` 自訂元件標頭指向（-1 檔）。
+  - `subtitlerenderer.h/.cpp`：整合 `subtitleoverlay.h/.cpp`（-2 檔）。
+- **建置與工作目錄清理**：同步更新 `CMakeLists.txt`、`SubtitleStudio.pro` 與全部 10 組測試檔案標頭引用；清除 `SubtitleStudio/` 內未追蹤的舊版 in-source `qmake` 編譯殘留物（`Makefile*`、`.qmake.stash`、`SubtitleStudio_resource.rc`、`debug/`、`release/`、`generated-ui/`）。
+- **回歸驗證**：Windows 11 + Qt 6.11.2（MinGW 13.1）／CMake + Ninja 建置 0 錯誤、`qmake` 檢查退出碼 0、CTest **10/10 全數通過**。
+
 ## v2.2.0-beta
 
 - **黑灰無縫 FILL 主題與圖示系統**：新增 `studiotheme.h/.cpp` 與 `studioicons.h/.cpp`，全面改採純中性黑灰配色（無額外 `Qt6::Svg` 依賴之多 DPI 向量圖示）；以 0px 邊距之 `editorSplitter`／`workspaceSplitter` 無縫填滿主視窗，保留傳統 `QMenuBar`（「檔案・編輯・字幕・軌道」）與所有既有快捷鍵。

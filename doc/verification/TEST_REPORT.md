@@ -239,3 +239,13 @@ VFR、音軌選單與實際影音輸出均尚待實測。請使用可信任目�
 剩餘未於實體環境測得之邊界項目（VFR 可變幀率影片、鏡像矩陣影片、BT.601／BT.709／HDR 色彩目視比對、實體低磁碟空間磁區與無 Qt 電腦 `windeployqt` 部署）已明確記錄於下方完整報告。
 
 [v2.2.0-beta GUI 與實機驗收報告](V2_2_0_GUI_VERIFICATION.md)
+
+## v2.3.0-beta 模組整併與回歸驗證
+
+| 範圍 | 實際執行與結果 |
+| --- | --- |
+| 模組整併 | 正式原始碼由 32 個 `.h/.cpp` 整併為 19 個（移除 13 個微型檔，保留全部 6 個 `.ui` 檔與 10 組測試）；清除 `SubtitleStudio/` 內舊版 in-source `qmake` 編譯殘留物 |
+| 建置系統 | Windows 11 + Qt 6.11.2（MinGW 13.1）／CMake + Ninja 編譯 0 錯誤；獨立建置目錄 `qmake` 驗證退出碼 `0` |
+| 自動化單元測試 | CTest **10/10 通過**（`week1_tests`、`week2_tests`、`week3_tests`、`week4_tests`、`gui_layout_tests`、`player_tests`、`track_tests`、`project_tests`、`undo_tests`、`export_tests`） |
+
+本版未變更 GUI 視覺設計、互動邏輯、渲染路徑與 SSP Schema 2 格式；100%／150% DPI GUI 與真實 FFmpeg MP4 輸出實機驗收沿用 v2.2.0-beta 紀錄，其餘特殊媒體邊界項同上。

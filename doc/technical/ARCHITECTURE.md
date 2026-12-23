@@ -1,4 +1,21 @@
-# 架構與資料流 — v2.2.0-beta
+# 架構與資料流 — v2.3.0-beta
+
+## v2.3.0-beta 模組整併架構（19 個 `.h/.cpp` + 6 個 `.ui`）
+
+在不更動既有類別介面、訊號與 SSP Schema 2 資料語意的前提下，將原先分散的微型標頭與實作檔依領域高內聚整併為 9 組核心模組加獨立進入點 `main.cpp`：
+
+| 模組 | 涵蓋職責（含整併來源） |
+| --- | --- |
+| `subtitlemodel.h/.cpp` | 版本常數（`StudioVersion`）、軌道配色（`subtitleTrackColor`）、字幕樣式與覆寫解析（`SubtitleStyle`／`SubtitleStyles`）、字幕／軌道資料模型與時間政策（`SubtitleItem`／`SubtitleTrack`／`SubtitleTimePolicy`）、時間區間索引（`SubtitleLookup`）；僅依賴 `Qt6::Core`/`Qt6::Gui` |
+| `projectfile.h/.cpp` | `.ssp` Schema 1/2 交易式編解碼與原子儲存（`ProjectFile`／`StudioProject`）及 `.srt` UTF-8 原子讀寫（`SrtFileHandler`） |
+| `subtitlerenderer.h/.cpp` | 1080p 參考空間共用排版與繪製（`SubtitleRenderer`）及匯出用稀疏透明 PNG + `ffconcat` 清單生成（`SubtitleOverlay`） |
+| `studiotheme.h/.cpp` | 黑灰無縫 FILL 主題調色盤與 QSS（`StudioTheme`）及多 DPI 向量圖示（`StudioIcons`，含 `paletteIcon`） |
+| `videopreviewwidget.h/.cpp` | 16:9 比例容器（`AspectRatioWidget`）與影片影格轉換／疊加預覽元件（`VideoPreviewWidget`） |
+| `timelinewidget.h/.cpp` | 多軌時間軸繪製、吸附、拖曳裁邊與播放線節流 |
+| `subtitleeditor.h/.cpp` | 預覽互動手勢、滑出式快捷樣式列（`SlidePanel`）、樣式與定位對話框控制 |
+| `videoexporter.h/.cpp` | 非同步 FFmpeg／ffprobe 探測、來源身分驗證、編碼與原子提交 |
+| `mainwindow.h/.cpp` | 主視窗協調、文件／歷史堆疊（`QUndoStack`）、檢視層時間排序與跨區選取同步 |
+| 6 個 `.ui` 檔 | `mainwindow.ui`、`subtitlestyledialog.ui`、`subtitleplacementdialog.ui`、`exportvideodialog.ui`、`ffmpegconfigdialog.ui`、`shifttimedialog.ui`（完整保留供 Qt Designer 編輯） |
 
 ## v2.2.0-beta GUI 重構與檢視層映射
 

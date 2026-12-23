@@ -1,4 +1,4 @@
-# Subtitle Studio — v2.2.0-beta
+# Subtitle Studio — v2.3.0-beta
 
 Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑灰無縫 FILL 工作區與傳統選單列。可在影片預覽中選取、拖曳定位、調整字級與換行範圍，也能從字幕清單滑出快捷樣式列，或透過清單與時間軸複選後批次修改樣式、調整位置、對齊與等距分布。
 
@@ -9,8 +9,9 @@ Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑�
 - **預覽互動與視覺回饋**：影片預覽、字幕清單與時間軸以穩定 cue ID 共用選取；拖曳時選取外框保留原本軌道配色，畫面吸附導線與安全區輔助線採桃亮紅色（`#FF3B6B`）；支援控制點縮放、全螢幕、操作取消與復原／重做。
 - **快捷樣式列與時間排序清單**：選取字幕時於清單頂部平滑滑出符號式快捷樣式列（調色盤、字型、`A-`/`A+`、`B`/`I`/`U`/`S`）；字幕清單於檢視層依時間排序（`startMs ↑, endMs ↑, trackOrder ↑, cueId ↑`），欄位視覺配置為 `編號 | 軌道 | 開始時間 ▲ | 結束時間 | 字幕內容（自動填滿）`。
 - **三層樣式、SSP Schema 2 與共用輸出**：專案／軌道／字幕支援逐欄樣式繼承與覆寫；每軌獨立控制預覽可見、鎖定與影片輸出；SSP Schema 2 向下相容 Schema 1 自動遷移；預覽與 MP4 輸出共用 `SubtitleRenderer`，需安裝含 libx264／AAC／PNG／concat／overlay／format／pad／setdar 的 FFmpeg 與 ffprobe。
+- **高內聚模組結構整併（v2.3.0-beta）**：將原本 32 個 `.h/.cpp` 檔精簡整併為 19 個高內聚核心模組檔（9 組 `.h/.cpp` + `main.cpp`，完整保留 6 個 `.ui` 檔與全部 10 組自動化測試），並清理舊版 in-source `qmake` 編譯殘留物。
 
-本版已完成 Windows 11 + Qt 6.11.2（MinGW 13.1）／CMake + Ninja 建置、`qmake` 驗證、CTest **10/10 通過**，以及 100%／150% DPI GUI 與真實 FFmpeg MP4 實機輸出驗收（剩餘特殊媒體邊界項詳見報告）。 [測試紀錄](doc/verification/TEST_REPORT.md) · [v2.2.0 實機驗收報告](doc/verification/V2_2_0_GUI_VERIFICATION.md)
+本版已完成 Windows 11 + Qt 6.11.2（MinGW 13.1）／CMake + Ninja 建置、`qmake` 驗證與 CTest **10/10 通過**；GUI 100%／150% DPI 與真實 FFmpeg MP4 實機驗收沿用 v2.2.0-beta 結果（本版未變動 UI 行為與專案格式）。 [測試紀錄](doc/verification/TEST_REPORT.md) · [v2.2.0 實機驗收報告](doc/verification/V2_2_0_GUI_VERIFICATION.md)
 
 ## 版本紀錄
 
@@ -18,6 +19,7 @@ Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑�
 
 | 版本 | 主要變更 | 開發／驗收日誌 |
 | --- | --- | --- |
+| [v2.3.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.0-beta) | 正式原始碼高內聚整併（32 → 19 個 `.h/.cpp`，移除 13 個微型檔、保留 6 個 `.ui`）、清理舊 `qmake` 殘留物、CMake／qmake／CTest 10/10 全數通過 | [測試紀錄](doc/verification/TEST_REPORT.md#v230-beta-模組整併與回歸驗證) |
 | [v2.2.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.2.0-beta) | 黑灰無縫 FILL 主題、傳統選單列、5 個獨立 `.ui` 對話框、滑出符號快捷樣式列、清單時間排序與欄序重排、桃亮紅吸附導線、實機 CTest 10/10 與 FFmpeg MP4 驗收 | [v2.2.0](doc/verification/V2_2_0_GUI_VERIFICATION.md) |
 | [v2.1.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.1.0-beta) | 視覺化與多選編輯、三層樣式、正規化定位、SSP Schema 2、來源探測與輸出快取 | [v2.1.0](doc/verification/V2_1_0_DEVELOPMENT.md) |
 | [v2.0.5-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.5-beta) | 背景探測媒體、在 SSP Schema 1 保存專案樣式、重用暫存字幕 PNG | [v2.0.5](doc/verification/V2_0_5_DEVELOPMENT.md) |
