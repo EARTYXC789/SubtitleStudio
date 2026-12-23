@@ -3,6 +3,26 @@
 #include <QString>
 #include <QVector>
 #include <QtGlobal>
+#include "subtitlestyle.h"
+
+struct SubtitlePlacement {
+    enum Anchor {
+        TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight
+    };
+    bool manual = false;
+    qreal x = 0.5;
+    qreal y = 0.95;
+    Anchor anchor = Bottom;
+    qreal width = 0; // Zero uses the inherited safe width and natural box.
+    qreal height = 0; // Zero fits the measured text.
+    bool wrap = true;
+
+    bool operator==(const SubtitlePlacement &rhs) const {
+        return manual == rhs.manual && x == rhs.x && y == rhs.y && anchor == rhs.anchor
+            && width == rhs.width && height == rhs.height && wrap == rhs.wrap;
+    }
+    static constexpr qreal minimumWidth = 0.02;
+};
 
 // 以毫秒儲存時間，避免 QTime 的 24 小時限制。
 struct SubtitleItem {
@@ -12,6 +32,8 @@ struct SubtitleItem {
     QString text;
     quint64 trackId = 1; // SRT imports start on S1; future project formats retain this ID.
     quint64 id = 0; // Stable project identity; independent of display number.
+    SubtitleStyleOverride styleOverride;
+    SubtitlePlacement placement;
     static QString formatTime(qint64 ms);
     static bool parseTime(const QString &text, qint64 &ms);
 };
@@ -21,6 +43,10 @@ struct SubtitleItem {
 struct SubtitleTrack {
     quint64 id = 1;
     QString name = QStringLiteral("S1");
+    SubtitleStyleOverride styleOverride;
+    bool visible = true;
+    bool locked = false;
+    bool exportEnabled = true;
 };
 inline int subtitleTrackIndex(const QVector<SubtitleTrack> &tracks, quint64 id) {
     for (int i=0; i<tracks.size(); ++i) if (tracks[i].id == id) return i;

@@ -12,67 +12,142 @@
 #include <QDir>
 #include <QSet>
 #include <cmath>
+#include <array>
 #include "version.h"
 
 namespace {
-QJsonObject encodeStyle(const SubtitleStyle &s)
+constexpr qsizetype maxProjectBytes = 128 * 1024 * 1024;
+
+QJsonObject encodeStyle(const SubtitleStyleOverride &overrides)
 {
-    return {{"family",s.family},{"size",s.size},{"weight",int(s.weight)},
-            {"textColor",s.textColor.name(QColor::HexArgb)},
-            {"outlineColor",s.outlineColor.name(QColor::HexArgb)},
-            {"outlineWidth",s.outlineWidth},{"horizontalAlignment",int(s.horizontalAlignment)},
-            {"position",s.position},{"lineSpacing",s.lineSpacing},{"trackSpacing",s.trackSpacing},
-            {"horizontalPadding",s.horizontalPadding},{"verticalPadding",s.verticalPadding},
-            {"safeHorizontal",s.safeHorizontal},{"safeVertical",s.safeVertical}};
+    QJsonObject object;
+    for (const auto &field : SubtitleStyles::properties()) {
+        const auto key = QLatin1String(field.key);
+        const auto value = overrides.constFind(key);
+        if (value == overrides.cend()) continue;
+        if (field.type == SubtitleStyles::Type::Color) {
+            const auto color = value->value<QColor>();
+            object.insert(key, color.isValid() ? QJsonValue(color.name(QColor::HexArgb)) : QJsonValue());
+        } else {
+            object.insert(key, QJsonValue::fromVariant(*value));
+        }
+    }
+    return object;
 }
 
-bool decodeStyle(const QJsonValue &value, SubtitleStyle &s)
+bool decodeStyle(const QJsonValue &value, SubtitleStyleOverride &overrides, int required = 0,
+                 bool legacy = false)
 {
+    if (value.isUndefined()) return required == 0;
+    if (!value.isObject()) return false;
+    const auto object = value.toObject();
+    int index = 0;
+    for (const auto &field : SubtitleStyles::properties()) {
+        if (legacy && index == 14) break;
+        const auto key = QLatin1String(field.key);
+        const auto json = object.value(key);
+        const bool mandatory = index++ < required;
+        if (json.isUndefined()) {
+            if (mandatory) return false;
+            continue;
+        }
+        QVariant parsed;
+        using Type = SubtitleStyles::Type;
+        switch (field.type) {
+        case Type::Family:
+            if (!json.isString()) return false;
+            parsed = json.toString();
+            break;
+        case Type::Color: {
+            const auto text = json.toString();
+            const QColor color(text);
+            if (text.size() != 9 || !color.isValid()
+                || color.name(QColor::HexArgb).compare(text, Qt::CaseInsensitive) != 0) return false;
+            parsed = QVariant::fromValue(color);
+            break;
+        }
+        case Type::Boolean:
+            if (!json.isBool()) return false;
+            parsed = json.toBool();
+            break;
+        default:
+            if (!json.isDouble()) return false;
+            parsed = json.toDouble();
+            break;
+        }
+        if (!SubtitleStyles::valid(field, parsed)) return false;
+        if (field.type == Type::Integer || field.type == Type::Horizontal || field.type == Type::Vertical)
+            parsed = parsed.toInt();
+        overrides.insert(key, parsed);
+    }
+    return true;
+}
+
+constexpr std::array<const char *, 9> anchors{"topLeft", "top", "topRight", "left",
+    "center", "right", "bottomLeft", "bottom", "bottomRight"};
+
+bool optionalBool(const QJsonObject &object, const char *key, bool &target)
+{
+    const auto value = object.value(QLatin1String(key));
+    if (value.isUndefined()) return true;
+    if (!value.isBool()) return false;
+    target = value.toBool();
+    return true;
+}
+
+bool normalized(const QJsonObject &object, const char *key, qreal &target)
+{
+    const auto value = object.value(QLatin1String(key));
+    if (value.isUndefined()) return true;
+    const auto n = value.toDouble();
+    if (!value.isDouble() || !std::isfinite(n) || n < 0 || n > 1) return false;
+    target = n;
+    return true;
+}
+}
+
+void ProjectFile::encodeCueAppearance(QJsonObject &object, const SubtitleItem &cue)
+{
+    const auto &p = cue.placement;
+    if (!cue.styleOverride.isEmpty()) object.insert("styleOverride", encodeStyle(cue.styleOverride));
+    object.insert("placement", QJsonObject{{"mode", p.manual ? "manual" : "auto"},
+        {"x", p.x}, {"y", p.y}, {"anchor", int(p.anchor) >= 0 && int(p.anchor) < int(anchors.size())
+            ? QString::fromLatin1(anchors[int(p.anchor)]) : QString()},
+        {"width", p.width}, {"height", p.height}, {"wrap", p.wrap}});
+}
+
+bool ProjectFile::decodeCueAppearance(const QJsonObject &object, SubtitleItem &cue)
+{
+    if (!decodeStyle(object.value("styleOverride"), cue.styleOverride)) return false;
+    const auto value = object.value("placement");
     if (value.isUndefined()) return true;
     if (!value.isObject()) return false;
-    const auto o = value.toObject();
-    const auto number = [&o](const char *key, qreal min, qreal max, qreal &target) {
-        const auto v = o[QLatin1String(key)];
-        const auto n = v.toDouble();
-        if (!v.isDouble() || !std::isfinite(n) || n < min || n > max) return false;
-        target = n;
-        return true;
-    };
-    const auto color = [&o](const char *key, QColor &target) {
-        const auto text = o[QLatin1String(key)].toString();
-        if (text.size() != 9 || !text.startsWith(QLatin1Char('#'))) return false;
-        const QColor parsed(text);
-        if (!parsed.isValid() || parsed.name(QColor::HexArgb).compare(text, Qt::CaseInsensitive) != 0)
-            return false;
-        target = parsed;
-        return true;
-    };
-    s.family = o["family"].toString();
-    if (s.family.trimmed().isEmpty() || s.family.size() > 128) return false;
-    for (const auto c : s.family) if (c.category() == QChar::Other_Control) return false;
-
-    qreal size, weight, align;
-    if (!number("size",12,96,size) || size != std::floor(size)
-        || !number("weight",1,1000,weight) || weight != std::floor(weight)
-        || !number("horizontalAlignment",int(Qt::AlignLeft),int(Qt::AlignHCenter),align)
-        || (align != Qt::AlignLeft && align != Qt::AlignRight && align != Qt::AlignHCenter))
-        return false;
-    s.size = int(size);
-    s.weight = static_cast<QFont::Weight>(int(weight));
-    s.horizontalAlignment = static_cast<Qt::AlignmentFlag>(int(align));
-    return color("textColor",s.textColor) && color("outlineColor",s.outlineColor)
-        && number("outlineWidth",0,24,s.outlineWidth) && number("position",0,1,s.position)
-        && number("lineSpacing",0,108,s.lineSpacing) && number("trackSpacing",0,108,s.trackSpacing)
-        && number("horizontalPadding",0,108,s.horizontalPadding)
-        && number("verticalPadding",0,108,s.verticalPadding)
-        && number("safeHorizontal",0,0.45,s.safeHorizontal)
-        && number("safeVertical",0,0.45,s.safeVertical);
-}
+    const auto placement = value.toObject();
+    const auto mode = placement.value("mode").toString();
+    if (mode != "auto" && mode != "manual") return false;
+    auto &p = cue.placement;
+    p.manual = mode == "manual";
+    if (placement.contains("anchor")) {
+        const auto anchor = placement.value("anchor").toString();
+        int i = 0;
+        while (i < int(anchors.size()) && anchor != QLatin1String(anchors[i])) ++i;
+        if (i == int(anchors.size())) return false;
+        p.anchor = static_cast<SubtitlePlacement::Anchor>(i);
+    }
+    return normalized(placement, "x", p.x) && normalized(placement, "y", p.y)
+        && normalized(placement, "width", p.width)
+        && normalized(placement, "height", p.height)
+        && (p.width == 0 || p.width >= SubtitlePlacement::minimumWidth)
+        && optionalBool(placement, "wrap", p.wrap);
 }
 
 bool ProjectFile::decode(const QByteArray &bytes, const QString &path, StudioProject &output, QString &error) {
         error.clear();
-        auto fail = [&] { error = QStringLiteral("Invalid or unsupported Subtitle Studio project (schemaVersion 1 required)."); return false; };
+        auto fail = [&] { error = QStringLiteral("專案資料無效，或不支援此 Schema（支援 1 與 2）。"); return false; };
+        if (bytes.size() > maxProjectBytes) {
+            error = QStringLiteral("專案 JSON 超過 128 MiB 上限。");
+            return false;
+        }
         if (QString::fromUtf8(bytes).toUtf8() != bytes) return fail();
         QJsonParseError parse;
         auto document = QJsonDocument::fromJson(bytes, &parse);
@@ -85,14 +160,21 @@ bool ProjectFile::decode(const QByteArray &bytes, const QString &path, StudioPro
         };
         constexpr qint64 maxId=9007199254740991LL;
         qint64 n;
-        if(o["format"] != QJsonValue("SubtitleStudioProject") || !integer(o["schemaVersion"],1,1,n)
+        if(o["format"] != QJsonValue("SubtitleStudioProject") || !integer(o["schemaVersion"],1,2,n)
            || !o["appVersion"].isString() || !o["name"].isString() || !o["videoPath"].isString()
            || !o["tracks"].isArray() || !o["cues"].isArray() || !o["snapping"].isBool() || !o["autoFollow"].isBool())return fail();
+        const bool legacy = n == 1;
         StudioProject p;p.appVersion=o["appVersion"].toString();p.tracks.clear();p.name=o["name"].toString();p.videoPath=o["videoPath"].toString();
-        if (!decodeStyle(o["subtitleStyle"], p.subtitleStyle)) {
+        p.sourceSchema = int(n);
+        if (p.videoPath.contains(QChar::Null)) return fail();
+        SubtitleStyleOverride defaults;
+        const auto style = o.value("subtitleStyle");
+        if (!decodeStyle(style, defaults, legacy ? (style.isUndefined() ? 0 : 14)
+            : int(SubtitleStyles::properties().size()), legacy)) {
             error = QStringLiteral("專案字幕樣式含無效欄位或數值。");
             return false;
         }
+        p.subtitleStyle = SubtitleStyles::resolve(p.subtitleStyle, defaults);
         if(!p.videoPath.isEmpty())p.videoPath=QDir(QFileInfo(path).absolutePath()).absoluteFilePath(p.videoPath);
         if(!integer(o["position"],0,3599999999999LL,p.position) || !integer(o["zoom"],1,1000000,n))return fail();
         p.zoom=int(n);
@@ -109,7 +191,11 @@ bool ProjectFile::decode(const QByteArray &bytes, const QString &path, StudioPro
             auto t=v.toObject();
             if(!integer(t["id"],1,maxId,n) || !t["name"].isString() || !subtitleTrackNameValid(p.tracks,t["name"].toString(),0,true))return fail();
             quint64 id=quint64(n);if(tracks.contains(id) || id>=p.nextTrackId)return fail();
-            tracks.insert(id);p.tracks.append({id,t["name"].toString()});
+            SubtitleTrack track{id, t["name"].toString()};
+            if (!legacy && (!decodeStyle(t.value("styleOverride"), track.styleOverride)
+                || !optionalBool(t, "visible", track.visible) || !optionalBool(t, "locked", track.locked)
+                || !optionalBool(t, "exportEnabled", track.exportEnabled))) return fail();
+            tracks.insert(id);p.tracks.append(track);
         }
         if(tracks.isEmpty() || !tracks.contains(p.selectedTrack))return fail();
         for(const auto &v:o["cues"].toArray()) {
@@ -123,6 +209,7 @@ bool ProjectFile::decode(const QByteArray &bytes, const QString &path, StudioPro
             cue.trackId=quint64(n);
             if(!integer(c["startMs"],0,3599999999999LL,cue.startMs) || !integer(c["endMs"],1,3599999999999LL,cue.endMs)
                || !SubtitleTimePolicy::valid(cue.startMs,cue.endMs) || !c["text"].isString())return fail();
+            if (!legacy && !decodeCueAppearance(c, cue)) return fail();
             cue.text=c["text"].toString();cue.number=p.cues.size()+1;p.cues.append(cue);
         }
         output=std::move(p);return true;
@@ -130,20 +217,27 @@ bool ProjectFile::decode(const QByteArray &bytes, const QString &path, StudioPro
 
 QByteArray ProjectFile::encode(const StudioProject &p, const QString &path) {
         QJsonArray tracks,cues;
-        for(const auto &t:p.tracks)tracks.append(QJsonObject{{"id",qint64(t.id)},{"name",t.name}});
-        for(const auto &c:p.cues)cues.append(QJsonObject{{"id",qint64(c.id)},{"trackId",qint64(c.trackId)},{"startMs",c.startMs},{"endMs",c.endMs},{"text",c.text}});
+        for (const auto &t : p.tracks) {
+            tracks.append(QJsonObject{{"id",qint64(t.id)},{"name",t.name},{"styleOverride",encodeStyle(t.styleOverride)},
+                {"visible",t.visible},{"locked",t.locked},{"exportEnabled",t.exportEnabled}});
+        }
+        for (const auto &c : p.cues) {
+            QJsonObject object{{"id",qint64(c.id)},{"trackId",qint64(c.trackId)},{"startMs",c.startMs},{"endMs",c.endMs},{"text",c.text}};
+            encodeCueAppearance(object,c);
+            cues.append(object);
+        }
         QString video=p.videoPath.isEmpty()?QString():QDir(QFileInfo(path).absolutePath()).relativeFilePath(p.videoPath);
-        return QJsonDocument(QJsonObject{{"format","SubtitleStudioProject"},{"schemaVersion",1},{"appVersion",p.appVersion},
+        return QJsonDocument(QJsonObject{{"format","SubtitleStudioProject"},{"schemaVersion",2},{"appVersion",p.appVersion},
             {"name",p.name},{"videoPath",video},{"tracks",tracks},{"cues",cues},{"position",p.position},{"zoom",p.zoom},
             {"snapping",p.snapping},{"autoFollow",p.autoFollow},{"selectedTrack",qint64(p.selectedTrack)},
             {"nextCueId",qint64(p.nextCueId)},{"nextTrackId",qint64(p.nextTrackId)},
-            {"subtitleStyle",encodeStyle(p.subtitleStyle)}}).toJson();
+            {"subtitleStyle",encodeStyle(SubtitleStyles::all(p.subtitleStyle))}}).toJson();
 }
 
 bool ProjectFile::load(const QString &path, StudioProject &p, QString &error) {
         QFile f(path);
         if(!f.open(QIODevice::ReadOnly)){error=f.errorString();return false;}
-        const auto bytes=f.readAll();
+        const auto bytes=f.read(maxProjectBytes + 1);
         if(f.error()!=QFileDevice::NoError){error=f.errorString();return false;}
         return decode(bytes,path,p,error);
 }

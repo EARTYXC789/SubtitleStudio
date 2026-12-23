@@ -24,6 +24,20 @@ struct Presentation {
     qint64 timestampUs = -1;
 };
 
+QPointF handleCenter(const QRectF &box, VideoPreviewWidget::Handle handle)
+{
+    switch (handle) {
+    case VideoPreviewWidget::TopLeft: return box.topLeft();
+    case VideoPreviewWidget::TopRight: return box.topRight();
+    case VideoPreviewWidget::BottomLeft: return box.bottomLeft();
+    case VideoPreviewWidget::BottomRight: return box.bottomRight();
+    case VideoPreviewWidget::LeftEdge: return {box.left(), box.center().y()};
+    case VideoPreviewWidget::RightEdge: return {box.right(), box.center().y()};
+    case VideoPreviewWidget::Body: return box.center();
+    }
+    return {};
+}
+
 Presentation presentationImage(const QVideoFrame &frame)
 {
     auto image = frame.toImage();
@@ -67,6 +81,8 @@ Presentation presentationImage(const QVideoFrame &frame)
 VideoPreviewWidget::VideoPreviewWidget(QWidget *parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
+    setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     setMinimumSize(1, 1);
     worker = new QObject;
@@ -207,6 +223,7 @@ void VideoPreviewWidget::setDisplayAspect(double dar)
     if (probedAspect == next) return;
     probedAspect = next;
     updateLayout();
+    emit geometryChanged();
 }
 
 void VideoPreviewWidget::setSubtitleStyle(const SubtitleStyle &value)
@@ -220,6 +237,7 @@ void VideoPreviewWidget::setEditingGuides(bool visible)
 {
     if (editingGuides == visible) return;
     editingGuides = visible;
+    if (!editingGuides) unsetCursor();
     emit guidesChanged();
     update();
 }
@@ -236,24 +254,63 @@ QRectF VideoPreviewWidget::videoRect() const
     return SubtitleRenderer::fit(QRectF(rect()), displayAspect());
 }
 
+QRectF VideoPreviewWidget::captionRect(const SubtitleLayout::Box &box) const
+{
+    return SubtitleRenderer::toWidget(box.rect, videoRect(), layout.reference);
+}
+
+VideoPreviewWidget::Hit VideoPreviewWidget::hitCaption(const QPointF &position) const
+{
+    if (!editingGuides || !videoRect().contains(position)) return {};
+    for (const auto &box : layout.boxes) {
+        if (!box.caption.editable) continue;
+        const auto screenBox = captionRect(box);
+        if (selectedIds.contains(box.caption.id)) {
+            Handle closest = Body;
+            qreal distance = 64;
+            for (int i = TopLeft; i <= RightEdge; ++i) {
+                const auto offset = position - handleCenter(screenBox, static_cast<Handle>(i));
+                const auto squared = QPointF::dotProduct(offset, offset);
+                if (squared < distance) { distance = squared; closest = static_cast<Handle>(i); }
+            }
+            if (closest != Body) return {box.caption.id, closest};
+        }
+        if (screenBox.contains(position)) return {box.caption.id, Body};
+    }
+    return {};
+}
+
+void VideoPreviewWidget::setSnapGuides(const QPointF &reference)
+{
+    if (snapGuides == reference) return;
+    snapGuides = reference;
+    update();
+}
+
 void VideoPreviewWidget::updateFrame(QImage frame, double presentationAspect, qint64 timestampUs)
 {
     const double previous = displayAspect();
     image = std::move(frame);
     frameAspect = presentationAspect;
     frameTimestampUs = image.isNull() ? -1 : timestampUs;
+    if (previous != displayAspect()) {
+        updateLayout();
+        emit geometryChanged();
+    } else update();
     emit framePresented();
-    if (previous != displayAspect()) updateLayout();
-    else update();
 }
 
 void VideoPreviewWidget::updateLayout()
 {
     const bool overflow = layout.overflow;
-    layout = image.isNull() ? SubtitleLayout{} : SubtitleRenderer::layout(displayAspect(), style, cues);
+    const bool clamped = layout.positionClamped;
+    const auto substitutions = layout.fontSubstitutions;
+    layout = image.isNull() ? SubtitleLayout{} : SubtitleRenderer::layout(displayAspect(), style, cues, &layout);
     subtitleRaster = {};
     rasterSize = {};
     if (layout.overflow != overflow) emit overflowChanged(layout.overflow);
+    if (layout.fontSubstitutions != substitutions || layout.overflow != overflow || layout.positionClamped != clamped)
+        emit renderStatusChanged();
     update();
 }
 
@@ -280,6 +337,26 @@ void VideoPreviewWidget::paintEvent(QPaintEvent *)
         }
         if (!subtitleRaster.isNull()) painter.drawImage(area, subtitleRaster);
         else SubtitleRenderer::paint(painter, layout, area);
-        if (editingGuides) SubtitleRenderer::paintGuides(painter, layout, area, selectedIds);
+        if (editingGuides) {
+            SubtitleRenderer::paintGuides(painter, layout, area, selectedIds);
+            painter.setPen(palette().color(QPalette::Highlight));
+            if (snapGuides.x() >= 0) {
+                const qreal x = area.left() + snapGuides.x() * area.width() / layout.reference.width();
+                painter.drawLine(QLineF(x,area.top(),x,area.bottom()));
+            }
+            if (snapGuides.y() >= 0) {
+                const qreal y = area.top() + snapGuides.y() * area.height() / layout.reference.height();
+                painter.drawLine(QLineF(area.left(),y,area.right(),y));
+            }
+            painter.setBrush(palette().color(QPalette::Base));
+            for (const auto &box : layout.boxes) {
+                if (!box.caption.editable || !selectedIds.contains(box.caption.id)) continue;
+                const auto screenBox = captionRect(box);
+                for (int i = TopLeft; i <= RightEdge; ++i) {
+                    const auto center = handleCenter(screenBox, static_cast<Handle>(i));
+                    painter.drawRect(QRectF(center - QPointF(3,3), QSizeF(6,6)));
+                }
+            }
+        }
     }
 }

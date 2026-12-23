@@ -24,19 +24,34 @@ int main(int argc,char **argv){
  p.subtitleStyle.horizontalAlignment=Qt::AlignRight;p.subtitleStyle.outlineWidth=5.5;p.subtitleStyle.position=0.7;
  p.subtitleStyle.lineSpacing=8;p.subtitleStyle.trackSpacing=21;p.subtitleStyle.horizontalPadding=19;
  p.subtitleStyle.verticalPadding=9;p.subtitleStyle.safeHorizontal=0.07;p.subtitleStyle.safeVertical=0.09;
+ p.subtitleStyle.underline=true;p.subtitleStyle.backgroundRadius=10;p.subtitleStyle.shadowBlur=5;
+ p.tracks[1].visible=false;p.tracks[1].locked=true;p.tracks[1].exportEnabled=false;
+ p.tracks[1].styleOverride={{"size", 48},{"italic", true},{"outlineWidth", 7.0}};
+ p.cues[0].styleOverride={{"italic", false},{"outlineWidth", 0.0},{"textColor", QColor(1,2,3,0)}};
+ p.cues[0].placement={true,0.2,0.8,SubtitlePlacement::BottomLeft,0.45,0.3,false};
  check(ProjectFile::save(path,p,error)&&ProjectFile::load(path,out,error),"multitrack round trip");
  check(out.subtitleStyle==p.subtitleStyle,"complete project style round trip");
+ check(out.sourceSchema==2 && out.tracks[1].styleOverride==p.tracks[1].styleOverride
+    && !out.tracks[1].visible && out.tracks[1].locked && !out.tracks[1].exportEnabled,"schema 2 track state");
+ check(out.cues[0].styleOverride==p.cues[0].styleOverride && out.cues[0].placement==p.cues[0].placement,"schema 2 cue appearance");
+ const auto resolved = SubtitleStyles::resolve(SubtitleStyles::resolve(out.subtitleStyle,out.tracks[1].styleOverride),out.cues[0].styleOverride);
+ check(resolved.size==48 && !resolved.italic && resolved.outlineWidth==0 && resolved.textColor.alpha()==0 && resolved.underline,
+       "layered inheritance preserves explicit false, zero and alpha");
  check(out.cues[0].id==42&&out.cues[0].trackId==2&&out.cues[0].text==p.cues[0].text&&out.cues[0].startMs==123&&out.cues[0].endMs==9876,"cue round trip");
  check(out.tracks[0].id==7&&out.tracks[1].id==2&&out.videoPath==p.videoPath&&out.position==1234&&!out.snapping,"metadata and missing video preserved");
  QDir().mkpath(dir.filePath("nested"));QString moved=dir.filePath("nested/moved.ssp");
  check(ProjectFile::save(moved,p,error)&&ProjectFile::load(moved,out,error)&&QDir::cleanPath(out.videoPath)==p.videoPath,"save as rebases path");
  auto original=QJsonDocument::fromJson(ProjectFile::encode(p,path)).object();
- auto legacy=original;legacy.remove("subtitleStyle");
+ auto legacy=original;legacy["schemaVersion"]=1;
+ check(ProjectFile::decode(QJsonDocument(legacy).toJson(),path,out,error)
+       && out.sourceSchema==1 && out.subtitleStyle.size==72 && !out.subtitleStyle.underline
+       && out.tracks[1].visible && !out.tracks[1].locked && out.tracks[1].exportEnabled
+       && !out.cues[0].placement.manual && out.cues[0].styleOverride.isEmpty(),"schema 1 migrates legacy fields only");
+ legacy.remove("subtitleStyle");
  check(ProjectFile::decode(QJsonDocument(legacy).toJson(),path,out,error)
        && out.subtitleStyle==SubtitleStyle{} && out.cues[0].id==42,"legacy uses stable defaults");
  check(ProjectFile::decode(QJsonDocument(original).toJson(),path,out,error),"restore styled fixture");
  for(const QString &key:original.keys()) {
-   if(key=="subtitleStyle") continue;
    auto o=original;o.remove(key);check(!ProjectFile::decode(QJsonDocument(o).toJson(),path,out,error)&&out.cues[0].id==42,"missing field transactional rejection");
  }
  const QJsonObject invalidStyle{{"family",""},{"size",97},{"weight",1.5},{"textColor","#ZZ443322"},
@@ -52,7 +67,13 @@ int main(int argc,char **argv){
    auto o=original;o[key]=QJsonValue::Null;
    check(!ProjectFile::decode(QJsonDocument(o).toJson(),path,out,error),"wrong required field type");
  }
- for(QJsonValue value:{QJsonValue(2),QJsonValue("1"),QJsonValue(1.5)}){auto o=original;o["schemaVersion"]=value;check(!ProjectFile::decode(QJsonDocument(o).toJson(),path,out,error),"schema rejection");}
+ for(QJsonValue value:{QJsonValue(3),QJsonValue("1"),QJsonValue(1.5)}){auto o=original;o["schemaVersion"]=value;check(!ProjectFile::decode(QJsonDocument(o).toJson(),path,out,error),"schema rejection");}
+ for (const auto &invalid : {QJsonObject{{"mode","bad"}}, QJsonObject{{"mode","manual"},{"anchor","bad"}},
+          QJsonObject{{"mode","manual"},{"width",0.01}}, QJsonObject{{"mode","manual"},{"wrap",QJsonValue::Null}}}) {
+   auto o=original;auto list=o["cues"].toArray();auto cue=list[0].toObject();cue["placement"]=invalid;list[0]=cue;o["cues"]=list;
+   check(!ProjectFile::decode(QJsonDocument(o).toJson(),path,out,error) && out.cues[0].placement==p.cues[0].placement,
+         "malformed placement preserves current document");
+ }
  for(const QString key:{"id","trackId","startMs","endMs"}){
    auto o=original;auto a=o["cues"].toArray();auto c=a[0].toObject();c[key]=-1;a[0]=c;o["cues"]=a;
    check(!ProjectFile::decode(QJsonDocument(o).toJson(),path,out,error),"invalid cue rejection");

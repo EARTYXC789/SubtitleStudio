@@ -21,7 +21,7 @@ public:
     void dataChanged();
     void setDuration(qint64 value);
     void setPosition(qint64 value);
-    void setSelection(const QSet<int> &rows);
+    void setSelection(const QSet<quint64> &ids);
     void setZoom(int millisecondsPerPixel);
     bool isInteracting() const { return mode != Idle; }
     bool isScrubbing() const { return mode == Playhead; }
@@ -30,15 +30,15 @@ public:
     bool autoFollowEnabled() const { return follow; }
 signals:
     void zoomChanged(int millisecondsPerPixel);
-    void selectionRequested(int row, bool toggle);
-    void editRequested(int row);
-    void contextRequested(const QPoint &global, int row, qint64 time, quint64 trackId);
+    void selectionRequested(quint64 cueId, bool toggle);
+    void editRequested(quint64 cueId);
+    void contextRequested(const QPoint &global, quint64 cueId, qint64 time, quint64 trackId);
     void autoFollowChanged(bool enabled);
     void previewRequested(qint64 position);
     void seekRequested(qint64 position);
-    void subtitleClicked(int row);
-    void cueEditRequested(int row, qint64 start, qint64 end, quint64 trackId);
-    void cuePreviewRequested(int row, qint64 start, qint64 end, quint64 trackId);
+    void subtitleClicked(quint64 cueId);
+    void cueEditRequested(quint64 cueId, qint64 start, qint64 end, quint64 trackId);
+    void cuePreviewRequested(quint64 cueId, qint64 start, qint64 end, quint64 trackId);
     void editCancelled();
 protected:
     void contextMenuEvent(QContextMenuEvent *) override;
@@ -84,7 +84,7 @@ private:
     const QVector<SubtitleTrack> *tracks = nullptr;
     QVector<int> lanes, visibleRows;
     bool visibleRowsDirty = true;
-    QSet<int> selected;
+    QSet<quint64> selected;
     qint64 duration = 0, position = 0, scale = 50;
     int laneCount = 1;
 };

@@ -1,6 +1,7 @@
 #include "subtitleoverlay.h"
 
 #include <QDir>
+#include <QDataStream>
 #include <QFile>
 #include <QHash>
 #include <QImageWriter>
@@ -22,7 +23,20 @@ struct Cue {
     int track;
     qint64 start;
     qint64 end;
+    RenderCaption caption;
+    int appearance = 0;
 };
+
+QByteArray appearanceKey(const RenderCaption &caption)
+{
+    QByteArray key;
+    QDataStream stream(&key, QIODevice::WriteOnly);
+    stream << caption.text;
+    for (const auto &field : SubtitleStyles::properties()) stream << field.read(*caption.resolvedStyle);
+    const auto &p = caption.placement;
+    stream << p.manual << p.x << p.y << int(p.anchor) << p.width << p.height << p.wrap;
+    return key;
+}
 
 class BoundedPngFile : public QFile {
 public:
@@ -49,6 +63,18 @@ QString timestamp(qint64 milliseconds)
     return QStringLiteral("%1.%2").arg(milliseconds / 1000)
         .arg(milliseconds % 1000, 3, 10, QLatin1Char('0'));
 }
+
+bool samePng(const QDir &dir, const QString &first, const QString &second, const std::atomic_bool *cancel)
+{
+    QFile a(dir.filePath(first)), b(dir.filePath(second));
+    if (a.size() != b.size() || !a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly)) return false;
+    while (!a.atEnd()) {
+        if (cancel && cancel->load()) return false;
+        if (a.read(65536) != b.read(65536) || a.error() != QFileDevice::NoError
+            || b.error() != QFileDevice::NoError) return false;
+    }
+    return b.atEnd();
+}
 }
 
 SubtitleOverlay::Result SubtitleOverlay::prepare(
@@ -61,10 +87,12 @@ SubtitleOverlay::Result SubtitleOverlay::prepare(
     const auto diskError = Result{false, QStringLiteral("寫入字幕暫存檔失敗，請檢查空間及權限")};
     const auto limitError = Result{false, QStringLiteral("字幕暫存資源超出上限，請減少字幕事件或分批輸出")};
     if (stopped()) return cancelled;
-    if (cues.size() > limits.cues || cues.size() > INT_MAX / 2) return limitError;
+    if (cues.size() > INT_MAX) return limitError;
 
     QVector<Cue> ordered;
-    ordered.reserve(cues.size());
+    ordered.reserve(qBound(qsizetype(0), qsizetype(limits.cues), cues.size()));
+    QHash<QByteArray, int> appearances;
+    qint64 keyBytes = 0;
     for (int row = 0; row < cues.size(); ++row) {
         if (stopped()) return cancelled;
         const auto &cue = cues[row];
@@ -74,11 +102,26 @@ SubtitleOverlay::Result SubtitleOverlay::prepare(
         if (end > 9000000000000LL) return {false, QStringLiteral("字幕時間超出輸出範圍")};
         const int track = subtitleTrackIndex(tracks, cue.trackId);
         if (track < 0) return {false, QStringLiteral("字幕軌道不存在")};
-        ordered.append({row, track, start, end});
+        if (!tracks[track].exportEnabled) continue;
+        if (ordered.size() >= limits.cues || ordered.size() >= INT_MAX / 2) return limitError;
+        if (cue.text.size() > 65536)
+            return {false, QStringLiteral("字幕 #%1 文字過長，請分割後再輸出").arg(cue.id)};
+        auto caption = SubtitleRenderer::resolve(cue, tracks[track], style);
+        if (qint64(storage.height()) * caption.resolvedStyle->size < 2160)
+            return {false, QStringLiteral("影片像素高度不足以輸出字幕 #%1 的字級").arg(cue.id)};
+        auto key = appearanceKey(caption);
+        int appearance = appearances.value(key, -1);
+        if (appearance < 0) {
+            keyBytes += key.size();
+            if (keyBytes > limits.workingBytes / 4) return limitError;
+            appearance = int(appearances.size());
+            appearances.insert(key, appearance);
+        }
+        ordered.append({row, track, start, end, std::move(caption), appearance});
     }
+    appearances.clear();
     if (ordered.isEmpty()) return {};
-    if (storage.isEmpty() || qint64(storage.height()) * style.size < 2160)
-        return {false, QStringLiteral("影片像素高度不足以清楚輸出目前字級的字幕")};
+    if (storage.isEmpty()) return limitError;
     // Conversion can hold both premultiplied and straight 32-bit rasters.
     const qint64 pixels = qint64(storage.width()) * storage.height();
     if (pixels > limits.workingBytes / 8)
@@ -106,10 +149,10 @@ SubtitleOverlay::Result SubtitleOverlay::prepare(
         return diskError;
 
     QStorageInfo volume(dir.absolutePath());
-    // Style, display geometry and target raster are immutable for a job.
-    // Only the ordered rendered text can change. IDs and editor guides are
-    // absent from the export layer.
-    QHash<QStringList, QString> images;
+    // Each appearance token is interned by exact serialized values. The ordered
+    // vector includes layer order and multiplicity; QHash also compares keys.
+    QHash<QVector<int>, QString> images;
+    keyBytes = 0;
     std::set<int> active;
     qint64 diskBytes = 0;
     int cursor = 0;
@@ -129,12 +172,15 @@ SubtitleOverlay::Result SubtitleOverlay::prepare(
             if (event.start) active.insert(event.rank);
             else active.erase(event.rank);
         }
-        QStringList key;
+        QVector<int> key;
         key.reserve(qsizetype(active.size()));
-        for (int rank : active) key.append(cues[ordered[rank].row].text);
+        for (int rank : active) key.append(ordered[rank].appearance);
         auto name = images.value(key);
-        if (name.isEmpty()) {
+        const bool existing = !name.isEmpty();
+        if (!existing) {
             if (images.size() >= limits.images || diskBytes >= limits.bytes) return limitError;
+            keyBytes += key.size() * qint64(sizeof(int));
+            if (keyBytes > limits.workingBytes / 16) return limitError;
             const qint64 remaining = limits.bytes - diskBytes;
             volume.refresh();
             const qint64 freeBytes = volume.bytesAvailable();
@@ -143,7 +189,7 @@ SubtitleOverlay::Result SubtitleOverlay::prepare(
             if (budget <= 0) return diskError;
             QVector<RenderCaption> captions;
             captions.reserve(key.size());
-            for (const auto &text : key) captions.append({text, {}, 0});
+            for (int rank : active) captions.append(ordered[rank].caption);
             const auto layout = SubtitleRenderer::layout(displayAspect, style, captions);
             if (layout.overflow)
                 return {false, QStringLiteral("字幕在 %1 秒超出安全範圍，請縮小字級或調整字幕").arg(timestamp(time))};
@@ -161,10 +207,21 @@ SubtitleOverlay::Result SubtitleOverlay::prepare(
             if (!writer.write(frame) || file.hitLimit || !file.flush())
                 return file.hitLimit && !diskLimited ? limitError : diskError;
             if (stopped()) return cancelled;
-            diskBytes += budget - file.bytesLeft();
+            const auto written = budget - file.bytesLeft();
+            file.close();
+            if (!previousImage.isEmpty() && samePng(dir, previousImage, name, cancel)) {
+                if (!file.remove()) return diskError;
+                name = previousImage;
+            } else {
+                diskBytes += written;
+            }
             images.insert(key, name);
         }
 
+        if (stopped()) return cancelled;
+        if (existing && !previousImage.isEmpty() && name != previousImage && samePng(dir, previousImage, name, cancel))
+            name = previousImage;
+        if (stopped()) return cancelled;
         if (name != previousImage) {
             if (!previousImage.isEmpty() && !writeEntry(previousImage, time - imageStart))
                 return diskError;

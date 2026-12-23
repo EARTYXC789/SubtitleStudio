@@ -49,12 +49,12 @@ static void run(const QString &path) {
     table->setFocus();
     w.timeline->setZoom(10); w.timeline->setDuration(100000); QApplication::processEvents();
     check(w.timeline->horizontalScrollBar()->maximum() > 0, "horizontal scrolling");
-    table->selectRow(1); check(w.timeline->selected.contains(1), "table selection updates timeline");
+    table->selectRow(1); check(w.timeline->selected.contains(w.subtitles[1].id), "table selection updates timeline by cue ID");
     QMouseEvent click(QEvent::MouseButtonPress, QPointF(266, 45), QPointF(266, 45), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(w.timeline->viewport(), &click);
     QMouseEvent release(QEvent::MouseButtonRelease,QPointF(266,45),QPointF(266,45),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
     QApplication::sendEvent(w.timeline->viewport(), &release);
-    check(table->currentRow() == 0 && w.timeline->selected.contains(0) && w.player->position() == 1700, "actual timeline click selects and seeks");
+    check(table->currentRow() == 0 && w.timeline->selected.contains(w.subtitles[0].id) && w.player->position() == 1700, "actual timeline click selects and seeks");
     w.timeline->seekRequested(2500); check(w.player->position() == 2500, "timeline seeks player");
     w.syncPosition(1250); check(w.preview->captions().value(0).text == w.subtitles[2].text, "preview after creation");
     check(w.shiftTimes(5000, false, error), "shift after creation"); w.syncPosition(1250);

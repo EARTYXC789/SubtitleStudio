@@ -312,12 +312,50 @@ static void sparseOverlay() {
     check(lookup.findAll(2000).isEmpty() && lookup.findAll(1001,frame)==QSet<int>{0});
     lookup.rebuild({},tracks);
     check(lookup.findAll(1001,frame).isEmpty());
+
+    QTemporaryDir variants;
+    auto moved = repeated;
+    moved[0].placement.manual = true;
+    moved[0].placement.y = 0.35;
+    moved[1].placement = moved[0].placement;
+    moved[1].placement.y = 0.65;
+    auto skipped = moved[1];
+    skipped.id = 23;
+    skipped.trackId = 3;
+    skipped.text = QString(65537, QChar('A'));
+    moved.append(skipped);
+    auto layered = tracks;
+    SubtitleTrack excluded{3,"excluded"};
+    excluded.exportEnabled = false;
+    layered.append(excluded);
+    check(SubtitleOverlay::prepare(variants.path(),moved,layered,style,storage,16.0/9,0).hasStream);
+    const auto variantsManifest = ExportChecks::contents(variants.filePath(QLatin1String(SubtitleOverlay::manifestName)));
+    check(variantsManifest.contains("file caption-0.png\noption framerate 1000\nduration 1.000")
+        && variantsManifest.contains("file caption-1.png\noption framerate 1000\nduration 1.000"));
+    check(QImage(variants.filePath("caption-0.png")) != QImage(variants.filePath("caption-1.png")));
+}
+
+static void manualLayers()
+{
+    SubtitleStyle style;
+    SubtitleTrack top{1, "top"}, bottom{2, "bottom"};
+    top.styleOverride.insert("backgroundColor", QColor(Qt::red));
+    bottom.styleOverride.insert("backgroundColor", QColor(Qt::blue));
+    SubtitleItem a{1,0,1000,"top",1,11}, b{2,0,1000,"bottom",2,12};
+    a.placement = {true,0.45,0.5,SubtitlePlacement::Center,0.4,0.2,true};
+    b.placement = a.placement;
+    const auto resolvedA = SubtitleRenderer::resolve(a,top,style);
+    const auto resolvedB = SubtitleRenderer::resolve(b,bottom,style);
+    const auto layout = SubtitleRenderer::layout(16.0/9,style,{resolvedA,resolvedB});
+    check(!layout.overflow && layout.boxes.size()==2 && layout.boxes[0].rect==layout.boxes[1].rect);
+    const auto raster = SubtitleRenderer::rasterize(layout,{1920,1080});
+    check(raster.pixelColor(layout.boxes[0].rect.topLeft().toPoint()+QPoint(3,3))==QColor(Qt::red));
 }
 
 int main(int argc,char **argv) {
     QApplication app(argc,argv);ExportChecks::cleanup();ExportChecks::atomicReplacement();
     ExportChecks::saveFileFallback();ExportChecks::commitConflicts();ExportChecks::sourceIdentity();
-    ExportChecks::backgroundCancellation();rendererGeometry();sparseOverlay();
+    ExportChecks::backgroundCancellation();rendererGeometry();sparseOverlay();manualLayers();
     ExportSettings s;s.source="C:/中文 空格/a'[,].mp4";s.target="other.mp4";s.resolution={1920,1080};s.duration=4000;s.videoEnd=4000;s.audioStream=1;
     auto args=VideoExporter::arguments(s,"temporary.mp4",true);check(args.contains(s.source));check(args.contains("0:1"));check(args.contains("23"));
     check(args.contains("yuv420p") && args.contains(QLatin1String(SubtitleOverlay::manifestName)));
@@ -333,13 +371,13 @@ int main(int argc,char **argv) {
     const QByteArray probe=R"({"streams":[{"index":0,"codec_type":"video","width":600,"height":600,"disposition":{"attached_pic":1}},{"index":2,"codec_type":"video","width":1919,"height":1079,"sample_aspect_ratio":"1:1","duration":"4.0","side_data_list":[{"rotation":90}]},{"index":3,"codec_type":"audio","sample_rate":"48000","channels":2}],"format":{"duration":"4.0"}})";
     check(VideoExporter::parseProbe(probe,media,probeError));
     check(media.videoStream==2 && media.resolution==QSize(1080,1920) && media.duration==4000 && media.audioStreams==QVector<int>{3});
-    const QByteArray anamorphic=R"({"streams":[{"index":0,"codec_type":"video","width":1920,"height":1080},{"index":3,"codec_type":"video","width":720,"height":480,"sample_aspect_ratio":"32:27","time_base":"1/90000","side_data_list":[{"rotation":90}]}]})";
-    check(VideoExporter::parseProbe(anamorphic,media,probeError,{1,2,{720,480}}));
+    const QByteArray anamorphic=R"({"streams":[{"index":3,"codec_type":"video","width":720,"height":480,"sample_aspect_ratio":"32:27","time_base":"1/90000","side_data_list":[{"rotation":90}]}]})";
+    check(VideoExporter::parseProbe(anamorphic,media,probeError,{0,1,{720,480}}));
     check(media.videoStream==3 && media.resolution==QSize(480,720) && media.videoTimeBase=="1:90000");
     check(std::abs(media.displayAspect-9.0/16)<0.0001);
-    check(!VideoExporter::parseProbe(anamorphic,media,probeError,{1,3,{800,500}}));
-    check(!VideoExporter::parseProbe(anamorphic,media,probeError));
-    check(!VideoExporter::parseProbe(anamorphic,media,probeError,{0,2,{720,480}}));
+    const QByteArray differentSizes=R"({"streams":[{"index":0,"codec_type":"video","width":1920,"height":1080},{"index":3,"codec_type":"video","width":720,"height":480}]})";
+    check(!VideoExporter::parseProbe(differentSizes,media,probeError,{1,2,{720,480}}));
+    check(!VideoExporter::parseProbe(differentSizes,media,probeError));
     const QByteArray ambiguous=R"({"streams":[{"index":0,"codec_type":"video","width":720,"height":480},{"index":3,"codec_type":"video","width":720,"height":480}]})";
     check(!VideoExporter::parseProbe(ambiguous,media,probeError,{1,2,{720,480}}));
     check(!VideoExporter::parseProbe("{}",media,probeError));

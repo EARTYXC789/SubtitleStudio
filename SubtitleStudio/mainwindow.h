@@ -22,6 +22,8 @@ class TimelineWidget;
 class QLabel;
 class QComboBox;
 class QToolButton;
+class QMenu;
+class SubtitleEditor;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -40,6 +42,14 @@ public:
     ~MainWindow() override;
 
 private:
+    friend class SubtitleEditor;
+    std::unique_ptr<SubtitleEditor> subtitleEditor;
+    QMenu *trackMenu = nullptr;
+    bool trackEditable(quint64 id) const;
+    bool canDeleteTrack(quint64 id) const;
+    void changeTrack(const QString &label, const SubtitleTrack &track);
+    QVector<quint64> selectedCueIds() const;
+    void selectCueId(quint64 id, bool toggle = false, bool keepSelection = false);
     friend struct UndoChecks;
     friend struct ProjectChecks;
     QString projectName = QStringLiteral("未命名"), videoPath;
@@ -54,6 +64,7 @@ private:
     StudioProject projectData() const;
     bool saveProjectTo(const QString &path, QString &error);
     bool loadProjectFrom(const QString &path, QString &error);
+    void applyProject(StudioProject project, const QString &path);
     bool importSrtFrom(const QString &path, bool replace, QString &error);
     bool exportSrtTo(const QString &path, QString &error) const;
     void openProject();
@@ -97,6 +108,7 @@ private:
     void toggleFullscreen();
     void setupEditingActions();
     void editSubtitle();
+    void editSubtitleById(quint64 id);
     void addSubtitleAt(qint64 time, quint64 track);
     void copySubtitles(bool cut = false);
     void refreshClipboard();
@@ -156,6 +168,9 @@ private:
     ExportVideoTrack currentVideoTrack() const;
     void resetMediaInspection();
     void inspectMedia();
+    void updateMediaInspectionUi();
+    bool verifyLoadedSource();
+    QLabel *mediaInspectionState = nullptr;
     void configureFfmpeg();
     QAction *videoExportAction = nullptr;
     void exportVideo();

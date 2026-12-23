@@ -60,7 +60,7 @@ void TimelineWidget::setPosition(qint64 value) {
     for (auto px : {old,x}) if (px>=labelWidth-9 && px<viewport()->width()+9)
         viewport()->update(QRect(int(px)-9,0,19,viewport()->height()));
 }
-void TimelineWidget::setSelection(const QSet<int> &rows) { if (selected==rows) return; selected=rows; viewport()->update(); }
+void TimelineWidget::setSelection(const QSet<quint64> &ids) { if (selected==ids) return; selected=ids; viewport()->update(); }
 void TimelineWidget::setZoom(int value) { cancelDrag(); scale=qBound(1,value,1000000); updateRanges(); viewport()->update(); }
 void TimelineWidget::updateRanges() {
     visibleRowsDirty=true;
@@ -114,8 +114,8 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
     // Exact screen rectangles are opaque. Draw only the topmost identical
     // rectangle, retaining selected-cue precedence and all partial overlaps.
     QVector<int> order, paintRows;
-    for(int row:visibleRows)if(!selected.contains(row))order.append(row);
-    for(int row:visibleRows)if(selected.contains(row))order.append(row);
+    for(int row:visibleRows)if(!selected.contains((*items)[row].id))order.append(row);
+    for(int row:visibleRows)if(selected.contains((*items)[row].id))order.append(row);
     std::set<std::tuple<int,int,int>> covered;
     for(auto it=order.crbegin();it!=order.crend();++it) {
         int row=*it;
@@ -124,7 +124,7 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         if(event->region().intersects(r) && covered.emplace(r.x(),r.y(),r.width()).second)paintRows.append(row);
     }
     for(auto it=paintRows.crbegin();it!=paintRows.crend();++it)
-        drawCue(cueRect(*it),(*items)[*it].text,selected.contains(*it),false,(*items)[*it].trackId);
+        drawCue(cueRect(*it),(*items)[*it].text,selected.contains((*items)[*it].id),false,(*items)[*it].trackId);
     if(moved && editRow>=0) {
         int lane=tracks?subtitleTrackIndex(*tracks,previewTrack):0;
         drawCue(timeRect(previewStart,previewEnd,lane),SubtitleItem::formatTime(previewStart)+" – "+SubtitleItem::formatTime(previewEnd)+"  "+original.text,true,!validEdit,previewTrack);
@@ -160,9 +160,12 @@ void TimelineWidget::mousePressEvent(QMouseEvent *e) {
     }
     int hit=hitCue(pointer);
     if(hit>=0) {
-        emit selectionRequested(hit,e->modifiers().testFlag(Qt::ControlModifier));
-        emit subtitleClicked(hit);
+        const auto id = (*items)[hit].id;
+        emit selectionRequested(id,e->modifiers().testFlag(Qt::ControlModifier));
+        emit subtitleClicked(id);
         if(e->modifiers().testFlag(Qt::ControlModifier))return;
+        const int track = tracks ? subtitleTrackIndex(*tracks, (*items)[hit].trackId) : -1;
+        if (track >= 0 && (*tracks)[track].locked) return;
         editRow=hit;original=(*items)[hit];previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
         mode=cueMode(hit,pointer,e->modifiers().testFlag(Qt::AltModifier));
         validEdit=true;return;
@@ -211,7 +214,14 @@ void TimelineWidget::updateDrag() {
         previewEnd=qBound(original.startMs+1,previewEnd+snapDelta(previewEnd,previewEnd,false),qMax(original.startMs+1,limit));
     }
     validEdit=SubtitleTimePolicy::editAllowed(previewStart,previewEnd,original.startMs,original.endMs,!videoName.isEmpty()?duration:-1);
-    emit cuePreviewRequested(editRow,previewStart,previewEnd,previewTrack);viewport()->update();
+    const int destination = tracks ? subtitleTrackIndex(*tracks, previewTrack) : -1;
+    if (destination >= 0 && (*tracks)[destination].locked) {
+        validEdit = false;
+        previewStart = original.startMs;
+        previewEnd = original.endMs;
+        previewTrack = original.trackId;
+    }
+    emit cuePreviewRequested(original.id,previewStart,previewEnd,previewTrack);viewport()->update();
 }
 void TimelineWidget::mouseMoveEvent(QMouseEvent *e) {
     pointer=e->pos();
@@ -233,7 +243,7 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *e) {
         resetSeek();
         if(needsSeek)emit seekRequested(target);
     }
-    else if(moved && validEdit)emit cueEditRequested(editRow,previewStart,previewEnd,previewTrack);
+    else if(moved && validEdit)emit cueEditRequested(original.id,previewStart,previewEnd,previewTrack);
     else if(!moved && seeking)emit seekRequested(targetAt(pointer.x()));
     editRow=-1;moved=false;emit editCancelled();viewport()->update();
 }
@@ -276,8 +286,9 @@ int TimelineWidget::hitCue(QPoint point) const {
     if(point.x()<labelWidth || point.y()<30)return -1;
     int hit=-1;
     for(int i=0;i<items->size();++i)if(cueRect(i).contains(point)) {
-        if(hit<0 || (selected.contains(i)!=selected.contains(hit)?selected.contains(i):
-            ((*items)[i].startMs>(*items)[hit].startMs || ((*items)[i].startMs==(*items)[hit].startMs && i>hit))))hit=i;
+        if (hit < 0) { hit = i; continue; }
+        const bool current = selected.contains((*items)[i].id), previous = selected.contains((*items)[hit].id);
+        if (current != previous ? current : (*items)[i].startMs >= (*items)[hit].startMs) hit = i;
     }
     return hit;
 }
@@ -300,14 +311,15 @@ void TimelineWidget::contextMenuEvent(QContextMenuEvent *event) {
     const auto p=event->pos();
     const int lane=(p.y()-32+verticalScrollBar()->value())/34;
     if(p.x()<labelWidth || p.y()<30 || !tracks || lane<0 || lane>=tracks->size())return;
-    emit contextRequested(event->globalPos(),hitCue(p),qMax(qint64(0),rawTimeAt(p.x())),(*tracks)[lane].id);
+    const int row = hitCue(p);
+    emit contextRequested(event->globalPos(),row < 0 ? 0 : (*items)[row].id,qMax(qint64(0),rawTimeAt(p.x())),(*tracks)[lane].id);
     event->accept();
 }
 void TimelineWidget::mouseDoubleClickEvent(QMouseEvent *event) {
     if(event->button()!=Qt::LeftButton)return;
     cancelDrag();
     const int row=hitCue(event->pos());
-    if(row>=0){emit selectionRequested(row,false);emit editRequested(row);event->accept();}
+    if(row>=0){const auto id=(*items)[row].id;emit selectionRequested(id,false);emit editRequested(id);event->accept();}
 }
 void TimelineWidget::wheelEvent(QWheelEvent *event) {
     const QPoint delta=event->angleDelta().isNull()?event->pixelDelta():event->angleDelta();

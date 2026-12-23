@@ -17,6 +17,8 @@ class QVideoSink;
 class VideoPreviewWidget : public QWidget {
     Q_OBJECT
 public:
+    enum Handle { Body, TopLeft, TopRight, BottomLeft, BottomRight, LeftEdge, RightEdge };
+    struct Hit { quint64 id = 0; Handle handle = Body; };
     explicit VideoPreviewWidget(QWidget *parent = nullptr);
     ~VideoPreviewWidget() override;
     QVideoSink *videoSink() const { return sink; }
@@ -37,10 +39,15 @@ public:
     void setSubtitleStyle(const SubtitleStyle &value);
     void setEditingGuides(bool visible);
     void setSelectedCaptions(const QVector<quint64> &selected);
+    Hit hitCaption(const QPointF &position) const;
+    QRectF captionRect(const SubtitleLayout::Box &box) const;
+    void setSnapGuides(const QPointF &reference);
 signals:
     void overflowChanged(bool overflow);
     void framePresented();
     void guidesChanged();
+    void geometryChanged();
+    void renderStatusChanged();
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -70,4 +77,5 @@ private:
     SubtitleLayout layout;
     bool editingGuides = true;
     QVector<quint64> selectedIds;
+    QPointF snapGuides{-1,-1};
 };

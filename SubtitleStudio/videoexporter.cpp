@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 
 QString VideoExporter::resolveExecutable(const QString &path) {
     if (path.trimmed().isEmpty()) return QStandardPaths::findExecutable("ffmpeg");
@@ -117,32 +118,27 @@ bool readTime(const QJsonObject &object, const char *secondsKey, const char *tic
 
 int videoStreamFor(const QJsonArray &streams, const ExportVideoTrack &track)
 {
-    QVector<int> candidates, sizeMatches;
-    int allVideoStreams = 0, allSizeMatches = 0;
+    int candidate = -1, realVideoStreams = 0, allVideoStreams = 0, sizeMatches = 0;
+    QSize candidateSize;
     for (const auto &value : streams) {
         const auto stream = value.toObject();
         const int index = stream["index"].toInt(-1);
         const QSize size(stream["width"].toInt(), stream["height"].toInt());
         if (index < 0 || stream["codec_type"] != "video") continue;
         ++allVideoStreams;
-        if (track.codedSize == size && !size.isEmpty()) ++allSizeMatches;
-        if (size.isEmpty() || size.width() > 32768 || size.height() > 32768
-            || stream["disposition"].toObject()["attached_pic"].toInt() != 0) continue;
-        candidates.append(index);
-        if (track.codedSize == size) sizeMatches.append(index);
+        if (track.codedSize == size && !size.isEmpty()) ++sizeMatches;
+        if (stream["disposition"].toObject()["attached_pic"].toInt() != 0) continue;
+        ++realVideoStreams;
+        if (size.isEmpty() || size.width() > 32768 || size.height() > 32768) continue;
+        candidate = index;
+        candidateSize = size;
     }
-    if (candidates.size() == 1) {
-        if (track.count == 0 || (allVideoStreams == 1 && track.count == 1))
-            return candidates.first();
-        return allSizeMatches == 1 && sizeMatches.size() == 1 ? candidates.first() : -1;
-    }
-    // With multiple streams, ordinal alone cannot identify which tracks Qt
-    // omitted. Require a unique coded-size match if the order is ambiguous.
-    if (allSizeMatches != 1 || sizeMatches.size() != 1) return -1;
-    const int identified = sizeMatches.first();
-    if (track.ordinal >= 0 && track.count == candidates.size() && track.ordinal < candidates.size()
-        && candidates[track.ordinal] != identified) return -1;
-    return identified;
+    // Qt's ordinal and presentation resolution are not FFmpeg stream identities.
+    if (realVideoStreams != 1 || candidate < 0) return -1;
+    if (track.count == 0) return candidate; // Containers probed without a live Qt player.
+    if (track.ordinal < 0 || track.ordinal >= track.count) return -1;
+    if (allVideoStreams == 1 && track.count == 1) return candidate;
+    return sizeMatches == 1 && track.codedSize == candidateSize ? candidate : -1;
 }
 
 double probeRatio(const QJsonValue &value)
@@ -198,7 +194,7 @@ bool VideoExporter::parseProbe(const QByteArray &bytes, ExportMediaInfo &output,
         info.hasVideoStart = readTime(stream, "start_time", "start_pts", false, info.videoStart);
         info.hasVideoDuration = readTime(stream, "duration", "duration_ts", true, info.duration);
     }
-    if(info.videoStream<0){error="無法辨識對應預覽的影片流（封面圖片不作為影片）";return false;}
+    if(info.videoStream<0){error="無法確認預覽對應唯一影片流。請使用單一影片流的來源；封面圖片不作為影片。";return false;}
     const auto format = root["format"].toObject();
     readTime(format, "duration", nullptr, true, info.containerDuration);
     info.hasOrigin = readTime(format, "start_time", nullptr, false, info.origin, &info.originUs);
@@ -351,13 +347,41 @@ QString VideoExporter::fileIdentity(const QString &path) {
 #endif
 }
 SourceFileSnapshot VideoExporter::sourceSnapshot(const QString &path) {
-    QFileInfo info(path);
-    info.stat();
-    if (!info.isFile()) return {};
-    const auto canonical = info.canonicalFilePath();
-    const auto identity = fileIdentity(canonical);
-    if (canonical.isEmpty() || identity.isEmpty() || fileIdentity(path) != identity) return {};
-    return {canonical, identity, info.size(), info.lastModified()};
+    if (path.isEmpty()) return {};
+    const auto canonical = QFileInfo(path).canonicalFilePath();
+    if (canonical.isEmpty()) return {};
+#ifdef Q_OS_WIN
+    const auto native = QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
+    HANDLE file = CreateFileW(reinterpret_cast<LPCWSTR>(native.utf16()),FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+    if (file == INVALID_HANDLE_VALUE) return {};
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool ok = GetFileInformationByHandle(file, &info) != 0 && GetFileType(file) == FILE_TYPE_DISK;
+    CloseHandle(file);
+    if (!ok || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
+    const auto identity = QString("%1:%2:%3").arg(info.dwVolumeSerialNumber)
+        .arg(info.nFileIndexHigh).arg(info.nFileIndexLow);
+    const quint64 size = (quint64(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+    const quint64 ticks = (quint64(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime;
+    if (size > quint64(std::numeric_limits<qint64>::max())) return {};
+    const qint64 milliseconds = qint64(ticks / 10000) - 11644473600000LL;
+    const auto submillisecond = quint32(ticks % 10000) * 100;
+#else
+    const auto name = QFile::encodeName(path);
+    struct stat info{};
+    if (::stat(name.constData(), &info) != 0 || !S_ISREG(info.st_mode)) return {};
+    const auto identity = QString("%1:%2").arg(qulonglong(info.st_dev)).arg(qulonglong(info.st_ino));
+    const auto size = info.st_size;
+#if defined(Q_OS_MACOS)
+    const auto writeTime = info.st_mtimespec;
+#else
+    const auto writeTime = info.st_mtim;
+#endif
+    const qint64 milliseconds = qint64(writeTime.tv_sec) * 1000 + writeTime.tv_nsec / 1000000;
+    const auto submillisecond = quint32(writeTime.tv_nsec % 1000000);
+#endif
+    if (fileIdentity(canonical) != identity || fileIdentity(path) != identity) return {};
+    return {canonical, identity, qint64(size), QDateTime::fromMSecsSinceEpoch(milliseconds), submillisecond};
 }
 
 bool VideoExporter::sourceUnchanged() const {
@@ -549,18 +573,19 @@ QString VideoExporter::resolveProbe(const QString &executable) {
     return resolved.isEmpty()?QStandardPaths::findExecutable("ffprobe"):resolved;
 }
 void VideoExporter::inspect(const QString &source,const QString &executable, ExportVideoTrack track,
-                            quint64 revision) {
+                            const SourceFileSnapshot &loaded, quint64 revision) {
     if(active || subtitleThread || copyTimer || process.state()!=QProcess::NotRunning)return;
     ++jobSerial;active=true;cancelled=false;published=false;commitStarted=false;inspectionOnly=true;
     inspectionRevision=revision;
     settings={};settings.source=QFileInfo(source).absoluteFilePath();settings.executable=resolveExecutable(executable);
     settings.previewTrack=track;
-    probeExecutable=resolveProbe(executable);
+    probedSource = loaded;
+    if (!sourceUnchanged()) { complete(false,"來源影片已變更，請重新連結影片。"); return; }
+    if (settings.executable.isEmpty()) { complete(false,"找不到 FFmpeg，請設定執行檔後重新讀取。"); return; }
+    probeExecutable=resolveProbe(settings.executable);
     if(probeExecutable.isEmpty()){complete(false,"找不到 FFmpeg／ffprobe，請設定完整套件位置後重新讀取音軌");return;}
     temp=std::make_unique<QTemporaryDir>();
     if(!temp->isValid()){complete(false,"無法建立探測暫存目錄");return;}
-    probedSource = sourceSnapshot(settings.source);
-    if (!probedSource.isValid()) { complete(false,"無法識別來源影片"); return; }
     stage=Stage::SourceProbe;launch({"-v","error","-show_streams","-show_format","-of","json",settings.source});
 }
 

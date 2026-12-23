@@ -31,10 +31,11 @@ struct SourceFileSnapshot {
     QString path, identity;
     qint64 size = -1;
     QDateTime modified;
+    quint32 modifiedSubmillisecond = 0;
     bool isValid() const { return !path.isEmpty() && !identity.isEmpty() && size >= 0 && modified.isValid(); }
     bool operator==(const SourceFileSnapshot &other) const {
         return path == other.path && identity == other.identity && size == other.size
-            && modified == other.modified;
+            && modified == other.modified && modifiedSubmillisecond == other.modifiedSubmillisecond;
     }
     bool operator!=(const SourceFileSnapshot &other) const { return !(*this == other); }
 };
@@ -80,7 +81,8 @@ public:
     bool busy() const { return active; }
     void start(const ExportSettings &, const QVector<SubtitleItem> &, const QVector<SubtitleTrack> &);
     void cancel();
-    void inspect(const QString &source, const QString &executable, ExportVideoTrack track, quint64 revision);
+    void inspect(const QString &source, const QString &executable, ExportVideoTrack track,
+                 const SourceFileSnapshot &loaded, quint64 revision);
     static QString resolveProbe(const QString &executable);
     static QString resolveExecutable(const QString &);
     static bool parseProbe(const QByteArray &, ExportMediaInfo &, QString &error, ExportVideoTrack track = {});

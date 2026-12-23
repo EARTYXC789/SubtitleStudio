@@ -2,7 +2,7 @@ QT += widgets multimedia
 CONFIG += c++17
 TEMPLATE = app
 TARGET = SubtitleStudio
-VERSION = 2.0.5
+VERSION = 2.1.0
 lessThan(QT_MAJOR_VERSION, 6): error("SubtitleStudio requires Qt 6.5 or newer")
 equals(QT_MAJOR_VERSION, 6):lessThan(QT_MINOR_VERSION, 5): error("SubtitleStudio requires Qt 6.5 or newer")
 SOURCES += videopreviewwidget.cpp timelinewidget.cpp main.cpp mainwindow.cpp subtitlemodel.cpp srtfilehandler.cpp
@@ -15,7 +15,9 @@ UI_DIR = generated-ui
 SOURCES += videoexporter.cpp
 HEADERS += videoexporter.h
 
-SOURCES += subtitlelookup.cpp projectfile.cpp
+SOURCES += subtitlelookup.cpp projectfile.cpp subtitlestyle.cpp
 
 SOURCES += subtitlerenderer.cpp subtitleoverlay.cpp
 HEADERS += subtitlestyle.h subtitlerenderer.h subtitleoverlay.h
+SOURCES += subtitleeditor.cpp
+HEADERS += subtitleeditor.h

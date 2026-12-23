@@ -1,21 +1,23 @@
-# Subtitle Studio — v2.0.5-beta
+# Subtitle Studio — v2.1.0-beta
 
-Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接編輯的多軌時間軸、影片播放、SRT 交換、多字幕同步及全螢幕預覽。
+Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器。在影片預覽中可選取、拖曳定位、調整字級與換行範圍，也可從清單或時間軸複選後批次調整樣式、位置與對齊。
 
-`.ssp` 保存影片路徑、全部軌道與字幕的穩定 ID、排列、文字、毫秒時間及操作設定；`.srt` 用於與其他字幕工具交換文字及時間，不含專案或軌道資訊。Ctrl+S 儲存 `.ssp`；SRT 請使用檔案選單的匯入／匯出。
+`.ssp` Schema 2 保存專案、軌道及字幕的樣式、定位、軌道狀態與既有編輯資料。開啟 Schema 1 會在記憶體遷移，可用「另存專案」保留舊檔。SRT 用於交換文字與時間。
 
 - [建置與使用方法](doc/guide/README.md)
 - [專案格式規格](doc/technical/PROJECT_FORMAT.md)
 - [靜態檢查與待驗收清單](doc/verification/TEST_REPORT.md)
 - [架構與資料流](doc/technical/ARCHITECTURE.md)
 - [更新紀錄](doc/history/CHANGELOG.md)
-- [v2.0.5-beta 開發日誌](doc/verification/V2_0_5_DEVELOPMENT.md)
+- [v2.1.0-beta 功能規格](doc/design/V2_1_0_FUNCTIONAL_SPEC.md)
+- [v2.1.0-beta 開發日誌](doc/verification/V2_1_0_DEVELOPMENT.md)
+- [給星極的 GUI 交接](doc/design/V2_1_0_GUI_HANDOFF.md)
 
-預覽與 MP4 輸出使用同一套 Qt 字幕排版與繪製。字級預設 36，以 1080p 顯示高度為基準。切換「編輯外框」可查看輸出樣式，請從「字幕 → 專案字幕字級」調整，修改可復原並儲存到各自的 SSP。影片載入後會在背景讀取顯示比例與時間基準。
+預覽與 MP4 輸出共用字幕排版和繪製。關閉「編輯外框」可依軌道的影片輸出設定預覽。字幕及軌道可各自覆寫字型、字色、描邊、間距、對齊、背景與陰影等樣式。預設字級為 36，以 1080p 顯示高度為基準。
 
 FFmpeg 將帶有毫秒時間戳的透明字幕影像合成到影片，保留可變影格率及影音相對時間。請使用包含 libx264、AAC、PNG、concat 和 overlay 的 FFmpeg 套件（含 ffprobe）。
 
-本版依開發限制未執行建置、測試或啟動應用程式，僅做靜態檢查。本版包含 FFmpeg 影片輸出；不包含剪輯或自動儲存。
+本版僅做靜態檢查。建置、單元測試、GUI、FFmpeg、ffprobe 與實際影片輸出皆未執行。
 
 ## 專題文件與歷史紀錄
 
