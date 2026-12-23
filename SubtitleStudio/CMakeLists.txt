@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 2.1.0 LANGUAGES CXX)
+project(SubtitleStudio VERSION 2.2.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -15,7 +15,11 @@ set(QT_VERSION ${Qt6_VERSION})
 
 set(STUDIO_CORE_SOURCES subtitlemodel.cpp subtitlestyle.cpp subtitlelookup.cpp projectfile.cpp srtfilehandler.cpp)
 set(STUDIO_RENDER_SOURCES subtitlerenderer.cpp subtitlerenderer.h subtitlestyle.h subtitleoverlay.cpp subtitleoverlay.h)
-set(STUDIO_WINDOW_SOURCES ${STUDIO_RENDER_SOURCES} mainwindow.cpp mainwindow.h mainwindow.ui subtitleeditor.cpp subtitleeditor.h videopreviewwidget.cpp videopreviewwidget.h timelinewidget.cpp timelinewidget.h videoexporter.cpp videoexporter.h)
+set(STUDIO_WINDOW_SOURCES ${STUDIO_RENDER_SOURCES}
+    studiotheme.cpp studiotheme.h studioicons.cpp studioicons.h
+    mainwindow.cpp mainwindow.h mainwindow.ui
+    subtitlestyledialog.ui subtitleplacementdialog.ui exportvideodialog.ui ffmpegconfigdialog.ui shifttimedialog.ui
+    subtitleeditor.cpp subtitleeditor.h videopreviewwidget.cpp videopreviewwidget.h timelinewidget.cpp timelinewidget.h videoexporter.cpp videoexporter.h)
 
 set(PROJECT_SOURCES main.cpp ${STUDIO_WINDOW_SOURCES} ${STUDIO_CORE_SOURCES}
     trackcolor.h subtitlemodel.h aspectratiowidget.h projectfile.h version.h subtitlelookup.h srtfilehandler.h

@@ -25,10 +25,18 @@
 #include <QLineEdit>
 #include <QEvent>
 #include "mainwindow.h"
+#include "studiotheme.h"
+#include "studioicons.h"
 #ifdef SUBTITLESTUDIO_QMAKE_BUILD
 #include <generated-ui/ui_mainwindow.h>
+#include <generated-ui/ui_exportvideodialog.h>
+#include <generated-ui/ui_ffmpegconfigdialog.h>
+#include <generated-ui/ui_shifttimedialog.h>
 #else
 #include <ui_mainwindow.h>
+#include <ui_exportvideodialog.h>
+#include <ui_ffmpegconfigdialog.h>
+#include <ui_shifttimedialog.h>
 #endif
 #include "srtfilehandler.h"
 #include <QCloseEvent>
@@ -130,41 +138,16 @@ static SubtitleStyle newProjectStyle()
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow)
 {
     qApp->setStyle(QStringLiteral("Fusion"));
-    QPalette dark;
-    dark.setColor(QPalette::Window, QColor("#202733"));
-    dark.setColor(QPalette::WindowText, QColor("#e1e8f0"));
-    dark.setColor(QPalette::Base, QColor("#1b222d"));
-    dark.setColor(QPalette::AlternateBase, QColor("#263244"));
-    dark.setColor(QPalette::Text, QColor("#e1e8f0"));
-    dark.setColor(QPalette::Button, QColor("#303a49"));
-    dark.setColor(QPalette::ButtonText, QColor("#e1e8f0"));
-    dark.setColor(QPalette::Highlight, QColor("#315f9c"));
-    dark.setColor(QPalette::HighlightedText, Qt::white);
-    dark.setColor(QPalette::ToolTipBase, QColor("#303a49"));
-    dark.setColor(QPalette::ToolTipText, QColor("#edf1f7"));
-    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-        dark.setColor(QPalette::Disabled, role, QColor("#8390a3"));
-    qApp->setPalette(dark);
+    qApp->setPalette(StudioTheme::palette());
     ui->setupUi(this);
+    setStyleSheet(StudioTheme::styleSheet());
     ui->previewAspectContainer->setContent(ui->videoSurface);
+    ui->workspaceSplitter->setStretchFactor(0, 3);
+    ui->workspaceSplitter->setStretchFactor(1, 1);
+    ui->workspaceSplitter->setSizes({580, 190});
     ui->editorSplitter->setStretchFactor(0, 3);
     ui->editorSplitter->setStretchFactor(1, 2);
-    ui->editorSplitter->setSizes({600, 400});
-    // Keep dialogs, editors and native-style controls consistent with the dark panels.
-    setStyleSheet(styleSheet() + QStringLiteral(
-        "QDialog, QMessageBox { background:#202733; color:#e1e8f0; }"
-        "QDialog QLabel { color:#e1e8f0; background:transparent; }"
-        "QLineEdit, QTextEdit, QPlainTextEdit, QComboBox { background:#263244; color:#e1e8f0;"
-        " selection-background-color:#315f9c; selection-color:#ffffff; border:1px solid #46556a; }"
-        "QTableWidget { color:#e1e8f0; selection-background-color:#315f9c; selection-color:#ffffff; }"
-        "QToolBar { background:#202733; border-bottom:1px solid #394657; spacing:4px; }"
-        "QToolButton { color:#e1e8f0; padding:5px; border-radius:4px; }"
-        "QToolButton:disabled, QMenu::item:disabled { color:#8390a3; }"
-        "QToolButton:hover { background:#34465e; }"
-        "QPushButton:disabled { color:#8390a3; background:#252d39; border-color:#394657; }"
-        "QSplitter::handle { background:#394657; }"
-        "QSplitter::handle:hover { background:#60a5fa; }"
-        "QToolTip { color:#edf1f7; background:#303a49; border:1px solid #46556a; }"));
+    ui->editorSplitter->setSizes({660, 440});
     exporter = new VideoExporter(this);
     media = std::make_unique<MediaInspection>();
     mediaProbeThread = new QThread(this);
@@ -226,7 +209,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     ui->subtitleMenu->addAction(edit);
     auto *toolbar = addToolBar(tr("字幕工具列"));
     toolbar->setObjectName("subtitleToolBar");
-    auto *editMenu = menuBar()->addMenu(tr("編輯"));
+    auto *editMenu = new QMenu(tr("編輯"), menuBar());
+    menuBar()->insertMenu(ui->subtitleMenu->menuAction(), editMenu);
     auto *undo = history->createUndoAction(this, tr("復原"));
     auto *redo = history->createRedoAction(this, tr("重做"));
     undo->setObjectName("actionUndo"); redo->setObjectName("actionRedo");
@@ -276,14 +260,98 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     });
     setupEditingActions();
     subtitleEditor = std::make_unique<SubtitleEditor>(*this, ui->subtitleMenu, trackMenu);
-    toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);toolbar->setMovable(false);
-    const QVector<QPair<QAction*,QStyle::StandardPixmap>> icons{
-        {undo,QStyle::SP_ArrowBack},{redo,QStyle::SP_ArrowForward},
-        {open,QStyle::SP_DialogOpenButton},{ui->actionSave,QStyle::SP_DialogSaveButton},
-        {ui->actionAddCue,QStyle::SP_FileIcon},{ui->actionRemoveCue,QStyle::SP_TrashIcon}};
-    for(const auto &entry:icons){entry.first->setIcon(style()->standardIcon(entry.second));entry.first->setToolTip(entry.first->text());}
-    ui->commandBar->hide();ui->addCueButton->hide();ui->removeCueButton->hide();
-    ui->previewHeading->hide();ui->tableHeading->hide();ui->timelineHeading->hide();
+
+    // Classic slim monochrome toolbar mirroring essential menu actions.
+    toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    toolbar->setIconSize(QSize(16, 16));
+    toolbar->setMovable(false);
+    toolbar->clear();
+    open->setIcon(StudioIcons::icon(StudioIcons::Glyph::Open));
+    ui->actionSave->setIcon(StudioIcons::icon(StudioIcons::Glyph::Save));
+    ui->actionOpen->setIcon(StudioIcons::icon(StudioIcons::Glyph::Video));
+    undo->setIcon(StudioIcons::icon(StudioIcons::Glyph::Undo));
+    redo->setIcon(StudioIcons::icon(StudioIcons::Glyph::Redo));
+    ui->actionAddCue->setIcon(StudioIcons::icon(StudioIcons::Glyph::Add));
+    ui->actionRemoveCue->setIcon(StudioIcons::icon(StudioIcons::Glyph::Remove));
+    if (auto *split = findChild<QAction *>("actionSplitCue")) split->setIcon(StudioIcons::icon(StudioIcons::Glyph::Split));
+    if (auto *cueStyle = findChild<QAction *>("actionCueStyle")) cueStyle->setIcon(StudioIcons::icon(StudioIcons::Glyph::Style));
+    if (auto *place = findChild<QAction *>("actionCuePlacement")) place->setIcon(StudioIcons::icon(StudioIcons::Glyph::Placement));
+    if (auto *snap = findChild<QAction *>("actionVisualSnapping")) snap->setIcon(StudioIcons::icon(StudioIcons::Glyph::Snap));
+    videoExportAction->setIcon(StudioIcons::icon(StudioIcons::Glyph::Export));
+
+    toolbar->addAction(open);
+    toolbar->addAction(ui->actionSave);
+    toolbar->addAction(ui->actionOpen);
+    toolbar->addSeparator();
+    toolbar->addAction(undo);
+    toolbar->addAction(redo);
+    toolbar->addSeparator();
+    toolbar->addAction(ui->actionAddCue);
+    toolbar->addAction(ui->actionRemoveCue);
+    if (auto *split = findChild<QAction *>("actionSplitCue")) toolbar->addAction(split);
+    toolbar->addSeparator();
+    if (auto *cueStyle = findChild<QAction *>("actionCueStyle")) toolbar->addAction(cueStyle);
+    if (auto *place = findChild<QAction *>("actionCuePlacement")) toolbar->addAction(place);
+    if (auto *snap = findChild<QAction *>("actionVisualSnapping")) toolbar->addAction(snap);
+    auto *tbSpacer = new QWidget(toolbar);
+    tbSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolbar->addWidget(tbSpacer);
+    exportToolbarButton = new QPushButton(tr("輸出 MP4…"), toolbar);
+    exportToolbarButton->setObjectName("exportToolbarButton");
+    exportToolbarButton->setProperty("emphasis", QStringLiteral("primary"));
+    exportToolbarButton->setIcon(StudioIcons::icon(StudioIcons::Glyph::Export));
+    exportToolbarButton->setEnabled(false);
+    connect(exportToolbarButton, &QPushButton::clicked, videoExportAction, &QAction::trigger);
+    toolbar->addWidget(exportToolbarButton);
+
+    for (auto *act : {open, ui->actionSave, ui->actionOpen, undo, redo, ui->actionAddCue, ui->actionRemoveCue})
+        act->setToolTip(act->text());
+
+    // Wire track flag chips in the timeline control bar to SubtitleEditor's track actions.
+    if (trackVisibleChip) {
+        if (auto *a = findChild<QAction *>("actionTrackVisible"))
+            connect(trackVisibleChip, &QToolButton::clicked, a, &QAction::trigger);
+    }
+    if (trackLockedChip) {
+        if (auto *a = findChild<QAction *>("actionTrackLocked"))
+            connect(trackLockedChip, &QToolButton::clicked, a, &QAction::trigger);
+    }
+    if (trackExportChip) {
+        if (auto *a = findChild<QAction *>("actionTrackExportEnabled"))
+            connect(trackExportChip, &QToolButton::clicked, a, &QAction::trigger);
+    }
+    if (trackStyleButton) {
+        if (auto *a = findChild<QAction *>("actionTrackStyle"))
+            connect(trackStyleButton, &QToolButton::clicked, a, &QAction::trigger);
+    }
+
+    // Add compact quick buttons in subtitle list header bar.
+    ui->previewPanel->setMinimumWidth(220);
+    ui->subtitlePanel->setMinimumWidth(220);
+    ui->mediaState->setMinimumWidth(0);
+    ui->previewHeading->setMinimumWidth(0);
+    ui->tableHeading->setMinimumWidth(0);
+    auto addHeaderAction = [this](const char *actionName, const QString &label) {
+        if (auto *act = findChild<QAction *>(QLatin1String(actionName))) {
+            auto *btn = new QToolButton(ui->subtitleHeaderBar);
+            btn->setText(label);
+            btn->setToolTip(act->text());
+            btn->setEnabled(act->isEnabled());
+            btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+            connect(btn, &QToolButton::clicked, act, &QAction::trigger);
+            connect(act, &QAction::changed, btn, [btn, act] { btn->setEnabled(act->isEnabled()); });
+            ui->tableBarLayout->addWidget(btn);
+        }
+    };
+    addHeaderAction("actionCueStyle", tr("樣式"));
+    addHeaderAction("actionCuePlacement", tr("定位"));
+    addHeaderAction("actionResetCuePlacement", tr("重設"));
+    addHeaderAction("actionShift", tr("平移"));
+
+    ui->commandBar->hide();
+    ui->addCueButton->hide();
+    ui->removeCueButton->hide();
+    ui->timelineHeading->hide();
     connect(ui->subtitleTable->itemDelegateForColumn(4),&QAbstractItemDelegate::closeEditor,this,[this] {
         QTimer::singleShot(0,this,[this]{syncPosition(player->position());});
     });
@@ -307,6 +375,113 @@ MainWindow::~MainWindow() {
     delete ui;
 }
 
+int MainWindow::cueIndexAtTableRow(int tableRow) const
+{
+    if (tableRow < 0 || tableRow >= tableRowsToModel.size()) return -1;
+    const int modelRow = tableRowsToModel.at(tableRow);
+    return modelRow >= 0 && modelRow < subtitles.size() ? modelRow : -1;
+}
+
+int MainWindow::tableRowForCueId(quint64 id) const
+{
+    return id ? cueToTableRow.value(id, -1) : -1;
+}
+
+QVector<int> MainWindow::sortedModelOrder() const
+{
+    QVector<int> order(subtitles.size());
+    for (int i = 0; i < subtitles.size(); ++i) order[i] = i;
+    QHash<quint64, int> trackRank;
+    trackRank.reserve(tracks.size());
+    for (int i = 0; i < tracks.size(); ++i) trackRank.insert(tracks[i].id, i);
+    std::stable_sort(order.begin(), order.end(), [this, &trackRank](int a, int b) {
+        const auto &ca = subtitles.at(a);
+        const auto &cb = subtitles.at(b);
+        return std::make_tuple(ca.startMs, ca.endMs, trackRank.value(ca.trackId, INT_MAX), ca.id)
+             < std::make_tuple(cb.startMs, cb.endMs, trackRank.value(cb.trackId, INT_MAX), cb.id);
+    });
+    return order;
+}
+
+bool MainWindow::tableOrderMatchesModel() const
+{
+    return tableRowsToModel == sortedModelOrder();
+}
+
+void MainWindow::updateTrackFlagChips()
+{
+    if (!trackSelector) return;
+    const int index = subtitleTrackIndex(tracks, trackSelector->currentData().toULongLong());
+    const bool valid = index >= 0 && index < tracks.size();
+    const auto track = valid ? tracks[index] : SubtitleTrack{};
+    if (trackVisibleChip) {
+        const QSignalBlocker block(trackVisibleChip);
+        trackVisibleChip->setEnabled(valid);
+        trackVisibleChip->setChecked(valid && track.visible);
+        trackVisibleChip->setText(track.visible ? tr("顯示") : tr("隱藏"));
+        trackVisibleChip->setIcon(StudioIcons::icon(track.visible ? StudioIcons::Glyph::EyeOn : StudioIcons::Glyph::EyeOff, 14));
+    }
+    if (trackLockedChip) {
+        const QSignalBlocker block(trackLockedChip);
+        trackLockedChip->setEnabled(valid);
+        trackLockedChip->setChecked(valid && track.locked);
+        trackLockedChip->setText(track.locked ? tr("已鎖定") : tr("未鎖定"));
+        trackLockedChip->setIcon(StudioIcons::icon(track.locked ? StudioIcons::Glyph::LockOn : StudioIcons::Glyph::LockOff, 14));
+    }
+    if (trackExportChip) {
+        const QSignalBlocker block(trackExportChip);
+        trackExportChip->setEnabled(valid);
+        trackExportChip->setChecked(valid && track.exportEnabled);
+        trackExportChip->setText(track.exportEnabled ? tr("輸出") : tr("不輸出"));
+        trackExportChip->setIcon(StudioIcons::icon(track.exportEnabled ? StudioIcons::Glyph::ExportOn : StudioIcons::Glyph::ExportOff, 14));
+    }
+    if (trackStyleButton) {
+        trackStyleButton->setEnabled(valid && !track.locked);
+    }
+}
+
+void MainWindow::updatePreviewEmptyMessage()
+{
+    if (!preview) return;
+    if (videoReady()) {
+        preview->setEmptyMessage(QString());
+        return;
+    }
+    if (!videoPath.isEmpty() && !QFileInfo::exists(videoPath)) {
+        preview->setEmptyMessage(tr("影片來源不存在：%1\n請點擊下方「重新連結影片」或從「檔案 → 開啟或重新連結影片」重新指定。").arg(QFileInfo(videoPath).fileName()));
+    } else if (player && player->mediaStatus() == QMediaPlayer::LoadingMedia) {
+        preview->setEmptyMessage(tr("正在載入影片…"));
+    } else if (player && player->mediaStatus() == QMediaPlayer::InvalidMedia) {
+        preview->setEmptyMessage(tr("無法播放影片：%1").arg(player->errorString()));
+    } else {
+        preview->setEmptyMessage(tr("尚未開啟影片\n請從「檔案 → 開啟或重新連結影片」載入影片以進行預覽與視覺定位。"));
+    }
+}
+
+void MainWindow::updateMediaAlertBar()
+{
+    if (!mediaAlertBar || !mediaAlertLabel) return;
+    const bool missingFile = !videoPath.isEmpty() && !QFileInfo::exists(videoPath);
+    const bool mediaError = player && player->mediaStatus() == QMediaPlayer::InvalidMedia;
+    const bool probeError = videoReady() && media && !media->error.isEmpty();
+    const bool show = missingFile || mediaError || probeError;
+    mediaAlertBar->setVisible(show);
+    if (!show) return;
+    if (missingFile) {
+        mediaAlertLabel->setText(tr("找不到來源影片「%1」，已保留所有字幕與軌道。").arg(QFileInfo(videoPath).fileName()));
+        mediaAlertRelinkButton->setVisible(true);
+        mediaAlertFfmpegButton->setVisible(false);
+    } else if (mediaError) {
+        mediaAlertLabel->setText(tr("影片播放失敗：%1").arg(player->errorString()));
+        mediaAlertRelinkButton->setVisible(true);
+        mediaAlertFfmpegButton->setVisible(false);
+    } else {
+        mediaAlertLabel->setText(tr("影片輸出探測異常：%1").arg(media->error));
+        mediaAlertRelinkButton->setVisible(media->error.contains(tr("重新連結")));
+        mediaAlertFfmpegButton->setVisible(true);
+    }
+}
+
 void MainWindow::updateState()
 {
     setWindowTitle(tr("Subtitle Studio %1 — %2[*]").arg(QString::fromLatin1(StudioVersion::display),projectName));
@@ -316,17 +491,18 @@ void MainWindow::updateState()
     const auto rows = ui->subtitleTable->selectionModel()->selectedRows();
     const bool selected = !rows.isEmpty();
     const bool editable = selected && std::all_of(rows.begin(), rows.end(), [this](const QModelIndex &index) {
-        return index.row() < subtitles.size() && trackEditable(subtitles.at(index.row()).trackId);
+        const int modelRow = cueIndexAtTableRow(index.row());
+        return modelRow >= 0 && trackEditable(subtitles.at(modelRow).trackId);
     });
-    const int row = ui->subtitleTable->currentRow();
-    const bool currentEditable = row >= 0 && row < subtitles.size() && trackEditable(subtitles[row].trackId);
+    const int currentModelRow = cueIndexAtTableRow(ui->subtitleTable->currentRow());
+    const bool currentEditable = currentModelRow >= 0 && trackEditable(subtitles[currentModelRow].trackId);
     ui->actionRemoveCue->setEnabled(editable);ui->removeCueButton->setEnabled(editable);
     if(auto *edit=findChild<QAction*>("actionEditCue"))edit->setEnabled(currentEditable);
     ui->actionShift->setEnabled(!subtitles.isEmpty());ui->shiftButton->setEnabled(!subtitles.isEmpty());
     for(const auto &entry:QVector<QPair<QString,bool>>{{"actionCopyCues",selected},{"actionCutCues",editable && videoReady()},
             {"actionPasteCues",canPasteSubtitles(player->position(),trackSelector?trackSelector->currentData().toULongLong():0)},{"actionSplitCue",videoReady() && currentEditable
-                && player->position()>subtitles.value(ui->subtitleTable->currentRow()).startMs
-                && player->position()<subtitles.value(ui->subtitleTable->currentRow()).endMs}})
+                && player->position()>subtitles.value(currentModelRow).startMs
+                && player->position()<subtitles.value(currentModelRow).endMs}})
         if(auto *action=findChild<QAction*>(entry.first))action->setEnabled(entry.second);
     if(trackSelector){
         const int index=subtitleTrackIndex(tracks,trackSelector->currentData().toULongLong());
@@ -339,6 +515,7 @@ void MainWindow::updateState()
                 {"renameTrackButton",unlocked},{"raiseTrackButton",unlocked && index>0 && !tracks[index-1].locked},
                 {"lowerTrackButton",unlocked && index<tracks.size()-1 && !tracks[index+1].locked}})
             if(auto *button=findChild<QPushButton*>(entry.first))button->setEnabled(entry.second);
+        updateTrackFlagChips();
     }
     if (subtitleEditor) subtitleEditor->updateActions();
 }
@@ -353,28 +530,44 @@ void MainWindow::refreshTable()
     const quint64 currentId=oldRow>=0 && ui->subtitleTable->item(oldRow,0)
         ?ui->subtitleTable->item(oldRow,0)->data(Qt::UserRole).toULongLong():0;
     activeRows.clear();
+    tableRowsToModel = sortedModelOrder();
+    cueToTableRow.clear();
+    cueToTableRow.reserve(tableRowsToModel.size());
+    const QFont monoFont(QStringLiteral("Consolas"));
     // 阻擋程式填入表格所產生的訊號，避免誤判為使用者修改。
     QSignalBlocker blocker(ui->subtitleTable);
-    ui->subtitleTable->setRowCount(subtitles.size());
-    for (int row = 0; row < subtitles.size(); ++row) {
-        auto &item = subtitles[row];
-        item.number = row + 1;
+    ui->subtitleTable->setRowCount(tableRowsToModel.size());
+    for (int tableRow = 0; tableRow < tableRowsToModel.size(); ++tableRow) {
+        const int modelRow = tableRowsToModel.at(tableRow);
+        auto &item = subtitles[modelRow];
+        item.number = tableRow + 1;
+        cueToTableRow.insert(item.id, tableRow);
         const auto &track = tracks[qMax(0, subtitleTrackIndex(tracks,item.trackId))];
+        const QString trackDisplay = track.locked ? (track.name + tr(" [鎖]")) : track.name;
         const QStringList values{QString::number(item.number), SubtitleItem::formatTime(item.startMs),
-                                 SubtitleItem::formatTime(item.endMs), item.text, track.name};
+                                 SubtitleItem::formatTime(item.endMs), item.text, trackDisplay};
         for (int col = 0; col < 5; ++col) {
             auto *cell = new QTableWidgetItem(values[col]);
             if (col == 0) {cell->setFlags(cell->flags() & ~Qt::ItemIsEditable);cell->setData(Qt::UserRole,QVariant::fromValue(item.id));}
-            if (track.locked) cell->setFlags(cell->flags() & ~Qt::ItemIsEditable);
+            if (col == 1 || col == 2) cell->setFont(monoFont);
+            if (track.locked) {
+                cell->setFlags(cell->flags() & ~Qt::ItemIsEditable);
+                if (col != 4) cell->setForeground(QColor(StudioTheme::kTextDim));
+            }
             if (col == 4) {cell->setToolTip(subtitleTrackLabel(track));cell->setData(Qt::UserRole,QVariant::fromValue(item.trackId));cell->setForeground(subtitleTrackColor(item.trackId));}
-            ui->subtitleTable->setItem(row, col, cell);
+            ui->subtitleTable->setItem(tableRow, col, cell);
         }
     }
     ui->subtitleTable->clearSelection();
-    for(int row=0;row<subtitles.size();++row)if(selectedIds.contains(subtitles[row].id))
-        ui->subtitleTable->selectionModel()->select(ui->subtitleTable->model()->index(row,0),QItemSelectionModel::Select|QItemSelectionModel::Rows);
-    const int currentRow=cueRow(currentId);
-    ui->subtitleTable->selectionModel()->setCurrentIndex(ui->subtitleTable->model()->index(currentRow,3),QItemSelectionModel::NoUpdate);
+    for(int tableRow=0;tableRow<tableRowsToModel.size();++tableRow) {
+        if(selectedIds.contains(subtitles[tableRowsToModel[tableRow]].id))
+            ui->subtitleTable->selectionModel()->select(ui->subtitleTable->model()->index(tableRow,0),QItemSelectionModel::Select|QItemSelectionModel::Rows);
+    }
+    const int currentTableRow=tableRowForCueId(currentId);
+    if (currentTableRow >= 0)
+        ui->subtitleTable->selectionModel()->setCurrentIndex(ui->subtitleTable->model()->index(currentTableRow,3),QItemSelectionModel::NoUpdate);
+    else
+        ui->subtitleTable->selectionModel()->setCurrentIndex(QModelIndex(),QItemSelectionModel::NoUpdate);
     ui->subtitleTable->resizeRowsToContents();
     clickTimer->stop();
     activeRow = -1;
@@ -386,10 +579,11 @@ void MainWindow::refreshTable()
     updateState();
 }
 
-void MainWindow::editCell(int row, int column)
+void MainWindow::editCell(int tableRow, int column)
 {
+    const int row = cueIndexAtTableRow(tableRow);
     if (row < 0 || row >= subtitles.size() || column < 1 || column > 4) return;
-    const auto *cell = ui->subtitleTable->item(row, column);
+    const auto *cell = ui->subtitleTable->item(tableRow, column);
     if (!cell) return;
     SubtitleItem candidate = subtitles[row];
     if (!trackEditable(candidate.trackId)) {
@@ -401,7 +595,7 @@ void MainWindow::editCell(int row, int column)
     if (column == 1) valid = SubtitleItem::parseTime(value, candidate.startMs);
     if (column == 2) valid = SubtitleItem::parseTime(value, candidate.endMs);
     if (column == 4) {
-        candidate.trackId=ui->subtitleTable->item(row,4)->data(Qt::UserRole).toULongLong();
+        candidate.trackId=ui->subtitleTable->item(tableRow,4)->data(Qt::UserRole).toULongLong();
         if (!trackEditable(candidate.trackId)) { updateCueCells(row); return; }
     }
     if (column == 3) {
@@ -424,22 +618,27 @@ void MainWindow::editCell(int row, int column)
 
 void MainWindow::updateCueCells(int row)
 {
+    if (row < 0 || row >= subtitles.size()) return;
+    const int tableRow = tableRowForCueId(subtitles[row].id);
+    if (tableRow < 0 || tableRow >= ui->subtitleTable->rowCount()) return;
     QSignalBlocker blocker(ui->subtitleTable);
     const auto &saved = subtitles[row];
-    ui->subtitleTable->item(row, 1)->setText(SubtitleItem::formatTime(saved.startMs));
-    ui->subtitleTable->item(row, 2)->setText(SubtitleItem::formatTime(saved.endMs));
-    ui->subtitleTable->item(row, 3)->setText(saved.text);
+    ui->subtitleTable->item(tableRow, 1)->setText(SubtitleItem::formatTime(saved.startMs));
+    ui->subtitleTable->item(tableRow, 2)->setText(SubtitleItem::formatTime(saved.endMs));
+    ui->subtitleTable->item(tableRow, 3)->setText(saved.text);
     const auto &track = tracks[qMax(0, subtitleTrackIndex(tracks, saved.trackId))];
-    auto *cell = ui->subtitleTable->item(row, 4);
+    auto *cell = ui->subtitleTable->item(tableRow, 4);
     cell->setToolTip(subtitleTrackLabel(track));
-    cell->setText(track.name);
+    cell->setText(track.locked ? (track.name + tr(" [鎖]")) : track.name);
     cell->setData(Qt::UserRole, QVariant::fromValue(saved.trackId));
     cell->setForeground(subtitleTrackColor(saved.trackId));
     for (int column = 1; column < ui->subtitleTable->columnCount(); ++column) {
-        auto *item = ui->subtitleTable->item(row, column);
+        auto *item = ui->subtitleTable->item(tableRow, column);
         item->setFlags(item->flags().setFlag(Qt::ItemIsEditable, !track.locked));
+        if (column != 4)
+            item->setForeground(track.locked ? QBrush(QColor(StudioTheme::kTextDim)) : QBrush());
     }
-    ui->subtitleTable->resizeRowToContents(row);
+    ui->subtitleTable->resizeRowToContents(tableRow);
 }
 
 bool MainWindow::confirmChanges()
@@ -539,18 +738,25 @@ void MainWindow::addSubtitle()
     item.trackId = trackSelector ? trackSelector->currentData().toULongLong() : tracks.first().id;
     item.text = tr("新字幕");
     if(!insertCue(item))return;
-    ui->subtitleTable->setCurrentCell(subtitles.size() - 1, 3);
+    const int tRow = tableRowForCueId(subtitles.last().id);
+    if (tRow >= 0) ui->subtitleTable->setCurrentCell(tRow, 3);
 }
 
 void MainWindow::removeSubtitle()
 {
-    auto rows = ui->subtitleTable->selectionModel()->selectedRows();
-    if (rows.isEmpty()) return;
-    for (const auto &row : rows) if (!trackEditable(subtitles[row.row()].trackId)) return;
+    const auto selectedTableRows = ui->subtitleTable->selectionModel()->selectedRows();
+    if (selectedTableRows.isEmpty()) return;
+    QVector<int> modelRows;
+    modelRows.reserve(selectedTableRows.size());
+    for (const auto &index : selectedTableRows) {
+        const int r = cueIndexAtTableRow(index.row());
+        if (r < 0 || !trackEditable(subtitles[r].trackId)) return;
+        modelRows.append(r);
+    }
     ensureCueIds();
-    std::sort(rows.begin(), rows.end(), [](const QModelIndex &a, const QModelIndex &b) { return a.row() < b.row(); });
+    std::sort(modelRows.begin(), modelRows.end());
     QVector<QPair<int, SubtitleItem>> removed;
-    for (const auto &row : rows) removed.append({row.row(), subtitles[row.row()]});
+    for (int r : modelRows) removed.append({r, subtitles[r]});
     executeEdit(tr("刪除字幕"), [this, removed] {
         QSet<quint64> ids;for(const auto &entry:removed)ids.insert(entry.second.id);
         subtitles.erase(std::remove_if(subtitles.begin(),subtitles.end(),[&ids](const SubtitleItem &cue){return ids.contains(cue.id);}),subtitles.end());
@@ -613,10 +819,28 @@ void MainWindow::setupPlayer()
     previewOverflow = new QLabel(tr("字幕超出安全範圍"), this);
     previewOverflow->setObjectName("previewOverflow");
     previewOverflow->setTextFormat(Qt::PlainText);
-    previewOverflow->setStyleSheet("color:white;");
-    previewOverflow->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    ui->playbackButtonsLayout->addWidget(previewOverflow, 1);
+    previewOverflow->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    ui->previewPanelLayout->insertWidget(2, previewOverflow);
     previewOverflow->hide();
+
+    mediaAlertBar = new QFrame(ui->previewPanel);
+    mediaAlertBar->setObjectName("previewMediaAlertBar");
+    auto *alertLayout = new QHBoxLayout(mediaAlertBar);
+    alertLayout->setContentsMargins(8, 4, 8, 4);
+    alertLayout->setSpacing(6);
+    mediaAlertLabel = new QLabel(mediaAlertBar);
+    mediaAlertLabel->setWordWrap(false);
+    mediaAlertLabel->setStyleSheet(QStringLiteral("color:#FCA5A5;font-size:12px;"));
+    mediaAlertRelinkButton = new QPushButton(tr("重新連結影片…"), mediaAlertBar);
+    mediaAlertFfmpegButton = new QPushButton(tr("設定 FFmpeg／重試…"), mediaAlertBar);
+    connect(mediaAlertRelinkButton, &QPushButton::clicked, this, &MainWindow::openVideo);
+    connect(mediaAlertFfmpegButton, &QPushButton::clicked, this, &MainWindow::configureFfmpeg);
+    alertLayout->addWidget(mediaAlertLabel, 1);
+    alertLayout->addWidget(mediaAlertFfmpegButton);
+    alertLayout->addWidget(mediaAlertRelinkButton);
+    ui->previewPanelLayout->insertWidget(3, mediaAlertBar);
+    mediaAlertBar->hide();
+
     const auto showRenderStatus = [this] {
         const auto &layout = preview->captionLayout();
         QStringList details;
@@ -641,23 +865,27 @@ void MainWindow::setupPlayer()
         if (!settingSource && followsFrameTimestamp()) updatePreviews(player->position());
     });
     connect(preview, &VideoPreviewWidget::guidesChanged, this, [this] {
-        previewDirty = true;
-        updatePreviews(player->position());
+        ui->previewHeading->setText(preview->showsEditingGuides() ? tr("編輯預覽") : tr("純輸出預覽"));
+        if (!subtitles.isEmpty()) {
+            previewDirty = true;
+            updatePreviews(player->position());
+        }
     });
     auto *fullscreen=new QToolButton(this);fullscreen->setObjectName("fullscreenButton");
-    fullscreen->setIcon(style()->standardIcon(QStyle::SP_TitleBarMaxButton));
+    fullscreen->setIcon(StudioIcons::icon(StudioIcons::Glyph::Fullscreen));
     fullscreen->setToolTip(tr("全螢幕預覽"));fullscreen->setAccessibleName(fullscreen->toolTip());
     ui->previewHeadingLayout->addWidget(fullscreen);
     connect(fullscreen,&QToolButton::clicked,this,&MainWindow::toggleFullscreen);
-    ui->playPauseButton->setMinimumSize(32,28);ui->playPauseButton->setText(QString());
-    ui->playPauseButton->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));ui->playPauseButton->setToolTip(tr("播放"));
-    stop->setText(QString());stop->setIcon(style()->standardIcon(QStyle::SP_MediaStop));stop->setToolTip(tr("停止"));
-    ui->previewHeading->setText(tr("影片預覽 · Fit"));
+    ui->playPauseButton->setMinimumSize(32,26);ui->playPauseButton->setText(QString());
+    ui->playPauseButton->setIcon(StudioIcons::icon(StudioIcons::Glyph::Play));ui->playPauseButton->setToolTip(tr("播放"));
+    stop->setMinimumSize(30,26);stop->setText(QString());stop->setIcon(StudioIcons::icon(StudioIcons::Glyph::Stop));stop->setToolTip(tr("停止"));
+    ui->previewHeading->setText(tr("編輯預覽"));
     ui->mediaState->setTextFormat(Qt::PlainText);
     ui->mediaState->setText(tr("尚未開啟影片"));
     ui->playPauseButton->setEnabled(false); stop->setEnabled(false);
     ui->positionSlider->setEnabled(false);
     ui->positionSlider->setRange(0, 0);
+    updatePreviewEmptyMessage();
     connect(ui->actionOpen, &QAction::triggered, this, &MainWindow::openVideo);
     connect(ui->openVideoButton, &QPushButton::clicked, this, &MainWindow::openVideo);
     connect(stop, &QPushButton::clicked, this, [this] { if (!videoReady()) return; preview->setFramesEnabled(false); player->stop(); syncPosition(player->position()); });
@@ -675,7 +903,7 @@ void MainWindow::setupPlayer()
     });
     auto stateChanged = [this, playing] {
         if (player->playbackState() != QMediaPlayer::StoppedState) preview->setFramesEnabled(true);
-        ui->playPauseButton->setIcon(style()->standardIcon(playing()?QStyle::SP_MediaPause:QStyle::SP_MediaPlay));
+        ui->playPauseButton->setIcon(StudioIcons::icon(playing() ? StudioIcons::Glyph::Pause : StudioIcons::Glyph::Play));
         ui->playPauseButton->setToolTip(playing()?tr("暫停"):tr("播放"));
         syncPosition(player->position());
     };
@@ -728,9 +956,10 @@ void MainWindow::setupPlayer()
         if (!ui->positionSlider->isSliderDown()) seek(value);
     });
     clickTimer = new QTimer(this); clickTimer->setSingleShot(true);
-    connect(ui->subtitleTable, &QTableWidget::cellClicked, this, [this](int row, int) {
+    connect(ui->subtitleTable, &QTableWidget::cellClicked, this, [this](int tableRow, int) {
         if (!videoReady() || !player->isSeekable()) return;
-        pendingRow = row; clickTimer->start(QApplication::doubleClickInterval());
+        pendingRow = cueIndexAtTableRow(tableRow);
+        clickTimer->start(QApplication::doubleClickInterval());
     });
     connect(ui->subtitleTable, &QTableWidget::cellDoubleClicked, clickTimer, &QTimer::stop);
     connect(clickTimer, &QTimer::timeout, this, [this] {
@@ -766,14 +995,16 @@ void MainWindow::syncPosition(qint64 position)
     if (timeline) timeline->setPosition(position);
     QSignalBlocker sliderBlocker(ui->positionSlider);
     if (!ui->positionSlider->isSliderDown()) ui->positionSlider->setValue(int(qMin(position, qint64(INT_MAX))));
-    ui->playbackTime->setText(SubtitleItem::formatTime(position) + " / " + SubtitleItem::formatTime(player->duration()));
+    const QString timeDisplay = SubtitleItem::formatTime(position) + " / " + SubtitleItem::formatTime(player->duration());
+    ui->playbackTime->setText(timeDisplay);
+    if (fullscreenTimeLabel) fullscreenTimeLabel->setText(timeDisplay);
     updatePreviews(position);
     const auto rows = captionRowsAt(position, false);
     int row = previewRow < 0 ? lookup.find(position) : -1;
     if (previewRow >= 0)
         for (int candidate : rows)
             if (row < 0 || cueBefore(candidate, row)) row = candidate;
-    const int current=ui->subtitleTable->currentRow();
+    const int current = cueIndexAtTableRow(ui->subtitleTable->currentRow());
     if(auto *action=findChild<QAction*>("actionSplitCue"))action->setEnabled(videoReady() && current>=0 && current<subtitles.size()
         && trackEditable(subtitles[current].trackId)
         && player->position()>subtitles[current].startMs && player->position()<subtitles[current].endMs);
@@ -785,16 +1016,20 @@ void MainWindow::syncPosition(qint64 position)
     for(auto *editor:ui->subtitleTable->findChildren<QComboBox*>())if(editor->isVisible())return;
     if (rows == activeRows && row==activeRow) return;
     QSignalBlocker tableBlocker(ui->subtitleTable);
-    auto paintRow = [this](int r, const QBrush &brush) {
-        if (r < 0 || r >= ui->subtitleTable->rowCount()) return;
-        for (int c = 0; c < ui->subtitleTable->columnCount(); ++c) if (auto *cell = ui->subtitleTable->item(r, c)) cell->setBackground(brush);
+    auto paintRow = [this](int modelRow, const QBrush &brush) {
+        if (modelRow < 0 || modelRow >= subtitles.size()) return;
+        const int tRow = tableRowForCueId(subtitles[modelRow].id);
+        if (tRow < 0 || tRow >= ui->subtitleTable->rowCount()) return;
+        for (int c = 0; c < ui->subtitleTable->columnCount(); ++c) if (auto *cell = ui->subtitleTable->item(tRow, c)) cell->setBackground(brush);
     };
     for(int r:activeRows)paintRow(r,QBrush());
-    for(int r:rows)paintRow(r,QBrush(QColor("#304b70")));
+    for(int r:rows)paintRow(r,QBrush(StudioTheme::playRowColor()));
     activeRows=rows;activeRow = row;
     // 使用底色而非改變選取列，保留使用者的編輯與多列刪除選取；不產生點擊訊號。
-    if (row >= 0 && !(QApplication::focusWidget() && ui->subtitleTable->isAncestorOf(QApplication::focusWidget()) && QApplication::focusWidget() != ui->subtitleTable))
-        ui->subtitleTable->scrollToItem(ui->subtitleTable->item(row, 0), QAbstractItemView::EnsureVisible);
+    if (row >= 0 && !(QApplication::focusWidget() && ui->subtitleTable->isAncestorOf(QApplication::focusWidget()) && QApplication::focusWidget() != ui->subtitleTable)) {
+        const int tRow = tableRowForCueId(subtitles[row].id);
+        if (tRow >= 0) ui->subtitleTable->scrollToItem(ui->subtitleTable->item(tRow, 0), QAbstractItemView::EnsureVisible);
+    }
 }
 
 QSet<int> MainWindow::captionRowsAt(qint64 position, bool forPreview)
@@ -895,15 +1130,26 @@ void MainWindow::toggleFullscreen() {
     if(!fullscreenWindow && !videoReady())return;
     if(!fullscreenWindow) {
         fullscreenWindow=new QWidget(this,Qt::Window);
-        fullscreenWindow->setObjectName("previewFullscreen");fullscreenWindow->setStyleSheet("background:black;");
-        auto *layout=new QVBoxLayout(fullscreenWindow);layout->setContentsMargins(0,0,0,0);
-        auto *restore=new QToolButton(fullscreenWindow);restore->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
+        fullscreenWindow->setObjectName("previewFullscreen");
+        fullscreenWindow->setStyleSheet(StudioTheme::styleSheet() + QStringLiteral("QWidget#previewFullscreen { background:#000000; }"));
+        auto *layout=new QVBoxLayout(fullscreenWindow);layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
+        auto *hudBar = new QFrame(fullscreenWindow);
+        hudBar->setStyleSheet(QStringLiteral("QFrame { background:#1B1B1B; border-bottom:1px solid #333333; }"));
+        auto *controls = new QHBoxLayout(hudBar);
+        controls->setContentsMargins(10, 4, 8, 4);
+        controls->setSpacing(8);
+        fullscreenTimeLabel = new QLabel(ui->playbackTime->text(), hudBar);
+        fullscreenTimeLabel->setStyleSheet(QStringLiteral("font-family:'Cascadia Mono','Consolas',monospace;color:#DCDCDC;font-size:12px;"));
+        auto *restore=new QToolButton(hudBar);
+        restore->setIcon(StudioIcons::icon(StudioIcons::Glyph::Restore));
+        restore->setText(tr("還原 (Esc)"));
+        restore->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         restore->setToolTip(tr("還原預覽 (Esc)"));restore->setAccessibleName(restore->toolTip());
-        auto *controls = new QHBoxLayout;
+        controls->addWidget(fullscreenTimeLabel);
         controls->addWidget(previewOverflow, 1);
         controls->addWidget(previewGuides);
         controls->addWidget(restore);
-        layout->addLayout(controls);
+        layout->addWidget(hudBar);
         connect(restore,&QToolButton::clicked,this,&MainWindow::toggleFullscreen);
         ui->previewPanelLayout->removeWidget(ui->previewAspectContainer);
         layout->addWidget(ui->previewAspectContainer,1);
@@ -914,13 +1160,15 @@ void MainWindow::toggleFullscreen() {
         fullscreenWindow->showFullScreen();fullscreenWindow->setFocus();
     } else {
         auto *window=fullscreenWindow;fullscreenWindow=nullptr;
-        ui->playbackButtonsLayout->addWidget(previewOverflow, 1);
+        fullscreenTimeLabel = nullptr;
+        ui->previewPanelLayout->insertWidget(2, previewOverflow);
         ui->playbackButtonsLayout->addWidget(previewGuides);
         window->layout()->removeWidget(ui->previewAspectContainer);
         ui->previewAspectContainer->setParent(ui->previewPanel);
         ui->previewPanelLayout->insertWidget(1,ui->previewAspectContainer,1);
         ui->previewAspectContainer->show();
         window->hide();window->deleteLater();
+        preview->setFocus();
     }
 }
 
@@ -928,54 +1176,109 @@ void MainWindow::setupTimeline()
 {
     ui->ruler->hide(); ui->track->hide();
     ui->timelineHeading->setText(tr("時間軸（拖曳移動；邊緣調整；Esc 取消）"));
-    timeline = new TimelineWidget(&subtitles, this);
-    timeline->setTracks(&tracks);
-    ui->timelinePanelLayout->addWidget(timeline);
-    auto *zoom = new QComboBox(this);zoom->setObjectName("timelineZoom");
-    zoom->addItem(tr("放大：10 ms / px"), 10);
-    zoom->addItem(tr("一般：50 ms / px"), 50);
-    zoom->addItem(tr("縮小：200 ms / px"), 200);
-    zoom->addItem(tr("總覽：1000 ms / px"), 1000);
-    zoom->setCurrentIndex(1);
-    zoom->setToolTip(tr("滾輪縮放；Shift+滾輪水平捲動；軌道標籤或 Alt+滾輪垂直捲動"));
-    connect(timeline,&TimelineWidget::zoomChanged,zoom,[zoom](int value) {
-        QSignalBlocker blocker(zoom);
-        int index=zoom->findData(value);
-        if(index<0){while(zoom->count()>4)zoom->removeItem(4);zoom->addItem(QObject::tr("%1 ms / px").arg(value),value);index=zoom->count()-1;}
-        zoom->setCurrentIndex(index);
-    });
-    auto *timelineOptions = new QHBoxLayout;
-    timelineOptions->addWidget(zoom,1);
-    ui->timelinePanelLayout->addLayout(timelineOptions);
-    auto *trackBar = new QHBoxLayout;
-    trackSelector = new QComboBox(this);trackSelector->setObjectName("trackSelector");trackBar->addWidget(trackSelector);
+
+    auto *controlBar = new QFrame(ui->timelinePanel);
+    controlBar->setObjectName("timelineControlBar");
+    auto *timelineOptions = new QHBoxLayout(controlBar);
+    timelineOptions->setContentsMargins(8, 3, 8, 3);
+    timelineOptions->setSpacing(5);
+
+    trackSelector = new QComboBox(controlBar);
+    trackSelector->setObjectName("trackSelector");
+    trackSelector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    trackSelector->setMinimumContentsLength(6);
+    trackSelector->setMinimumWidth(86);
+    timelineOptions->addWidget(trackSelector);
     connect(trackSelector,&QComboBox::currentIndexChanged,this,[this]{if(history)updateState();});
+
+    auto makeFlagChip = [&](const char *objName, const QString &text, const char *tone, const QString &tip) {
+        auto *btn = new QToolButton(controlBar);
+        btn->setObjectName(QLatin1String(objName));
+        btn->setText(text);
+        btn->setToolTip(tip);
+        btn->setCheckable(true);
+        btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        btn->setProperty("flagChip", true);
+        btn->setProperty("flagTone", QLatin1String(tone));
+        timelineOptions->addWidget(btn);
+        return btn;
+    };
+    trackVisibleChip = makeFlagChip("trackFlagVisible", tr("顯示"), "on", tr("預覽顯示目前軌道（影響編輯預覽）"));
+    trackLockedChip = makeFlagChip("trackFlagLocked", tr("未鎖定"), "lock", tr("鎖定目前軌道（禁止編輯變更）"));
+    trackExportChip = makeFlagChip("trackFlagExport", tr("輸出"), "export", tr("影片輸出目前軌道（影響純輸出預覽與 MP4）"));
+
+    trackStyleButton = new QToolButton(controlBar);
+    trackStyleButton->setObjectName("trackStyleButton");
+    trackStyleButton->setText(tr("軌道樣式"));
+    trackStyleButton->setIcon(StudioIcons::icon(StudioIcons::Glyph::Style, 14));
+    trackStyleButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    trackStyleButton->setToolTip(tr("設定目前軌道樣式覆寫"));
+    timelineOptions->addWidget(trackStyleButton);
+
     trackMenu=menuBar()->addMenu(tr("軌道"));
-    auto button = [&](const QString &text, const QString &name, auto callback) {
-        auto *b=new QPushButton(text,this);b->setObjectName(name);b->hide();
+    auto button = [&](const QString &text, const QString &name, StudioIcons::Glyph glyph, auto callback) {
+        auto *b=new QPushButton(controlBar);b->setObjectName(name);
+        b->setIcon(StudioIcons::icon(glyph, 14));
+        b->setToolTip(text);
+        b->setAccessibleName(text);
+        b->setFixedHeight(24);
+        b->setMinimumWidth(26);
+        timelineOptions->addWidget(b);
         connect(b,&QPushButton::clicked,this,callback);
         auto *action=trackMenu->addAction(text);
         connect(action,&QAction::triggered,b,&QPushButton::click);
         connect(trackMenu,&QMenu::aboutToShow,action,[action,b]{action->setEnabled(b->isEnabled());});
     };
-    button(tr("新增軌道"),"addTrackButton",[this]{addTrack();});
-    button(tr("刪除軌道"),"deleteTrackButton",[this]{
-        if(tracks.size()<2)return;
-        if(QMessageBox::question(this,tr("刪除軌道"),tr("刪除此軌道？字幕將保留並移至相鄰軌道。"),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes)
-            deleteTrack(trackSelector->currentData().toULongLong());
-    });
-    button(tr("上移"),"raiseTrackButton",[this]{moveTrack(trackSelector->currentData().toULongLong(),-1);});
-    button(tr("下移"),"lowerTrackButton",[this]{moveTrack(trackSelector->currentData().toULongLong(),1);});
-    button(tr("重新命名"),"renameTrackButton",[this]{
+    button(tr("新增軌道"),"addTrackButton",StudioIcons::Glyph::Add,[this]{addTrack();});
+    button(tr("上移"),"raiseTrackButton",StudioIcons::Glyph::Up,[this]{moveTrack(trackSelector->currentData().toULongLong(),-1);});
+    button(tr("下移"),"lowerTrackButton",StudioIcons::Glyph::Down,[this]{moveTrack(trackSelector->currentData().toULongLong(),1);});
+    button(tr("重新命名"),"renameTrackButton",StudioIcons::Glyph::Rename,[this]{
         const int index=subtitleTrackIndex(tracks,trackSelector->currentData().toULongLong());if(index<0)return;
         bool ok=false;QString name=QInputDialog::getText(this,tr("軌道名稱"),tr("名稱"),QLineEdit::Normal,tracks[index].name,&ok).trimmed();
         if(!ok || name.isEmpty() || name==tracks[index].name)return;
         if(!subtitleTrackNameValid(tracks,name,tracks[index].id)) {QMessageBox::warning(this,tr("軌道名稱"),tr("軌道名稱不得空白或重複。"));return;}
         renameTrack(tracks[index].id, name);
     });
-    timelineOptions->addLayout(trackBar);refreshTracks();
-    auto *snap = new QCheckBox(tr("Snapping"),this);snap->setObjectName("snapping");snap->setChecked(true);
-    timelineOptions->addWidget(snap);connect(snap,&QCheckBox::toggled,timeline,&TimelineWidget::setSnapping);
+    button(tr("刪除軌道"),"deleteTrackButton",StudioIcons::Glyph::Remove,[this]{
+        if(tracks.size()<2)return;
+        if(QMessageBox::question(this,tr("刪除軌道"),tr("刪除此軌道？字幕將保留並移至相鄰軌道。"),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes)
+            deleteTrack(trackSelector->currentData().toULongLong());
+    });
+    refreshTracks();
+
+    timelineOptions->addStretch(1);
+
+    auto *snap = new QCheckBox(tr("時間吸附"),controlBar);snap->setObjectName("snapping");snap->setChecked(true);
+    timelineOptions->addWidget(snap);
+    auto *follow = new QCheckBox(tr("自動跟隨"), controlBar);
+    follow->setObjectName("autoFollow"); follow->setChecked(true);
+    timelineOptions->addWidget(follow);
+
+    auto *zoom = new QComboBox(controlBar);zoom->setObjectName("timelineZoom");
+    zoom->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    zoom->setMinimumContentsLength(8);
+    zoom->setMinimumWidth(96);
+    zoom->addItem(tr("放大：10 ms / px"), 10);
+    zoom->addItem(tr("一般：50 ms / px"), 50);
+    zoom->addItem(tr("縮小：200 ms / px"), 200);
+    zoom->addItem(tr("總覽：1000 ms / px"), 1000);
+    zoom->setCurrentIndex(1);
+    zoom->setToolTip(tr("滾輪縮放；Shift+滾輪水平捲動；軌道標籤或 Alt+滾輪垂直捲動"));
+    timelineOptions->addWidget(zoom);
+
+    ui->timelinePanelLayout->addWidget(controlBar);
+
+    timeline = new TimelineWidget(&subtitles, this);
+    timeline->setTracks(&tracks);
+    ui->timelinePanelLayout->addWidget(timeline, 1);
+
+    connect(timeline,&TimelineWidget::zoomChanged,zoom,[zoom](int value) {
+        QSignalBlocker blocker(zoom);
+        int index=zoom->findData(value);
+        if(index<0){while(zoom->count()>4)zoom->removeItem(4);zoom->addItem(QObject::tr("%1 ms / px").arg(value),value);index=zoom->count()-1;}
+        zoom->setCurrentIndex(index);
+    });
+    connect(snap,&QCheckBox::toggled,timeline,&TimelineWidget::setSnapping);
     connect(timeline,&TimelineWidget::cueEditRequested,this,[this](quint64 cueId,qint64 start,qint64 end,quint64 id) {
         commitCueEdit(cueRow(cueId), start, end, id);
     });
@@ -993,9 +1296,6 @@ void MainWindow::setupTimeline()
     });
     connect(zoom, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
         [this, zoom] { timeline->setZoom(zoom->currentData().toInt()); });
-    auto *follow = new QCheckBox(tr("Auto Follow"), this);
-    follow->setObjectName("autoFollow"); follow->setChecked(true);
-    timelineOptions->addWidget(follow);
     connect(follow, &QCheckBox::toggled, timeline, &TimelineWidget::setAutoFollow);
     connect(timeline, &TimelineWidget::autoFollowChanged, follow, &QCheckBox::setChecked);
     connect(timeline, &TimelineWidget::previewRequested, this, &MainWindow::syncPosition);
@@ -1011,6 +1311,7 @@ void MainWindow::setupTimeline()
     connect(ui->subtitleTable, &QTableWidget::itemSelectionChanged, this, &MainWindow::syncSelection);
     connect(ui->subtitleTable, &QTableWidget::currentCellChanged, this, [this]{syncSelection();});
     timingStatus = new QLabel(tr("F1 記錄開始 / F2 建立字幕"), this);
+    timingStatus->setObjectName("timingStatus");
     ui->timelinePanelLayout->addWidget(timingStatus);
     auto *start = new QAction(tr("記錄開始 (F1)"), this);
     auto *end = new QAction(tr("建立字幕 (F2)"), this);
@@ -1026,8 +1327,8 @@ void MainWindow::setupTimeline()
 void MainWindow::syncSelection()
 {
     syncPreviewSelection();
-    const int row=ui->subtitleTable->currentRow();
-    if(trackSelector && row>=0 && row<subtitles.size())trackSelector->setCurrentIndex(subtitleTrackIndex(tracks,subtitles[row].trackId));
+    const int modelRow = cueIndexAtTableRow(ui->subtitleTable->currentRow());
+    if(trackSelector && modelRow>=0 && modelRow<subtitles.size())trackSelector->setCurrentIndex(subtitleTrackIndex(tracks,subtitles[modelRow].trackId));
     if (subtitleEditor) subtitleEditor->selectionChanged();
     if(history)updateState();
 }
@@ -1052,14 +1353,14 @@ QVector<quint64> MainWindow::selectedCueIds() const
 void MainWindow::selectCueId(quint64 id, bool toggle, bool keepSelection)
 {
     auto *selection = ui->subtitleTable->selectionModel();
-    const int row = cueRow(id);
+    const int tableRow = tableRowForCueId(id);
     {
         const QSignalBlocker block(ui->subtitleTable);
-        if (row < 0) {
+        if (tableRow < 0) {
             selection->clear();
         } else {
-            const auto index = ui->subtitleTable->model()->index(row, 0);
-            if (toggle || !keepSelection || !selection->isRowSelected(row, {}))
+            const auto index = ui->subtitleTable->model()->index(tableRow, 0);
+            if (toggle || !keepSelection || !selection->isRowSelected(tableRow, {}))
                 selection->select(index, (toggle ? QItemSelectionModel::Toggle : QItemSelectionModel::ClearAndSelect) | QItemSelectionModel::Rows);
             selection->setCurrentIndex(index.siblingAtColumn(3), QItemSelectionModel::NoUpdate);
         }
@@ -1083,16 +1384,25 @@ void MainWindow::markEnd()
     if (!SubtitleTimePolicy::valid(pendingStart,end)) { QMessageBox::warning(this, tr("快速打軸"), tr("結束時間必須晚於開始時間，且時間不得超出 SRT 支援範圍。")); return; }
     if(!insertCue({int(subtitles.size()) + 1, pendingStart, end, tr("新字幕"), trackSelector->currentData().toULongLong()}))return;
     pendingStart = -1;
-    ui->subtitleTable->setCurrentCell(subtitles.size() - 1, 3);
-    ui->subtitleTable->setFocus();
-    ui->subtitleTable->editItem(ui->subtitleTable->item(subtitles.size() - 1, 3));
+    const int tRow = tableRowForCueId(subtitles.last().id);
+    if (tRow >= 0) {
+        ui->subtitleTable->setCurrentCell(tRow, 3);
+        ui->subtitleTable->setFocus();
+        ui->subtitleTable->editItem(ui->subtitleTable->item(tRow, 3));
+    }
     timingStatus->setText(tr("已建立字幕；F1 記錄下一筆開始"));
 }
 bool MainWindow::shiftTimes(qint64 delta, bool selectedOnly, QString &error)
 {
     error.clear(); if(delta==0)return true; QSet<int> rows;
-    if (selectedOnly) for (const auto &i : ui->subtitleTable->selectionModel()->selectedRows()) rows.insert(i.row());
-    else for (int i = 0; i < subtitles.size(); ++i) rows.insert(i);
+    if (selectedOnly) {
+        for (const auto &i : ui->subtitleTable->selectionModel()->selectedRows()) {
+            const int m = cueIndexAtTableRow(i.row());
+            if (m >= 0) rows.insert(m);
+        }
+    } else {
+        for (int i = 0; i < subtitles.size(); ++i) rows.insert(i);
+    }
     if (rows.isEmpty()) { error = tr("作用範圍內沒有字幕。"); return false; }
     constexpr qint64 limit = 3600000000000LL;
     for (int row : rows) {
@@ -1110,18 +1420,21 @@ bool MainWindow::shiftTimes(qint64 delta, bool selectedOnly, QString &error)
 }
 void MainWindow::shiftDialog()
 {
-    QDialog dialog(this); dialog.setWindowTitle(tr("字幕時間平移"));
-    QFormLayout layout(&dialog);
-    QLineEdit amount("0", &dialog); amount.setObjectName("shiftMilliseconds");
-    QComboBox scope(&dialog); scope.addItems({tr("全部字幕"), tr("已選取字幕")});
-    layout.addRow(tr("毫秒（負數提前，正數延後）"), &amount); layout.addRow(tr("作用範圍"), &scope);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog); layout.addRow(&buttons);
-    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        bool ok; qint64 delta = amount.text().trimmed().toLongLong(&ok); QString error;
+    QDialog dialog(this);
+    Ui::ShiftTimeDialog dlgUi;
+    dlgUi.setupUi(&dialog);
+    dlgUi.shiftErrorLabel->hide();
+    dlgUi.buttonBox->button(QDialogButtonBox::Ok)->setText(tr("確定"));
+    dlgUi.buttonBox->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
+    connect(dlgUi.buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(dlgUi.buttonBox, &QDialogButtonBox::accepted, &dialog, [&] {
+        bool ok = false;
+        const qint64 delta = dlgUi.shiftMilliseconds->text().trimmed().toLongLong(&ok);
+        QString error;
         if (!ok) error = tr("請輸入有效的整數毫秒。");
-        else if (shiftTimes(delta, scope.currentIndex() == 1, error)) { dialog.accept(); return; }
-        QMessageBox::warning(&dialog, tr("無法平移"), error);
+        else if (shiftTimes(delta, dlgUi.shiftScope->currentIndex() == 1, error)) { dialog.accept(); return; }
+        dlgUi.shiftErrorLabel->setText(error);
+        dlgUi.shiftErrorLabel->show();
     });
     dialog.exec();
 }
@@ -1136,6 +1449,8 @@ bool MainWindow::videoReady() const {
 void MainWindow::updatePlaybackUiState() {
     bool ready = videoReady();
     updateMediaInspectionUi();
+    updatePreviewEmptyMessage();
+    updateMediaAlertBar();
     findChild<QToolButton*>("fullscreenButton")->setEnabled(ready);
     ui->actionAddCue->setEnabled(ready); ui->addCueButton->setEnabled(ready);
     ui->playPauseButton->setEnabled(ready);
@@ -1295,6 +1610,7 @@ void MainWindow::changeCues(const QString &label, const QVector<SubtitleItem> &b
             for (int row = 0; row < subtitles.size(); ++row) rows.insert(subtitles[row].id, row);
         }
         bool indexed = false, repaintTimeline = false;
+        QVector<int> updatedRows;
         for (const auto &cue : values) {
             const int row = values.size() == 1 ? cueRow(cue.id) : rows.value(cue.id, -1);
             if (row < 0) continue;
@@ -1303,11 +1619,19 @@ void MainWindow::changeCues(const QString &label, const QVector<SubtitleItem> &b
             const bool timing = old.startMs != cue.startMs || old.endMs != cue.endMs;
             const bool text = old.text != cue.text;
             subtitles[row] = cue;
-            if (timing || text || trackChanged) updateCueCells(row);
+            if (timing || text || trackChanged) updatedRows.append(row);
             indexed |= timing || trackChanged;
             repaintTimeline |= text;
-            if (trackChanged && ui->subtitleTable->currentRow() == row)
-                trackSelector->setCurrentIndex(subtitleTrackIndex(tracks, cue.trackId));
+        }
+        if (indexed && !tableOrderMatchesModel()) {
+            refreshTable();
+            return;
+        }
+        for (int row : updatedRows) {
+            updateCueCells(row);
+            const int tRow = tableRowForCueId(subtitles[row].id);
+            if (tRow >= 0 && ui->subtitleTable->currentRow() == tRow)
+                trackSelector->setCurrentIndex(subtitleTrackIndex(tracks, subtitles[row].trackId));
         }
         if (indexed) {
             lookup.rebuild(subtitles, tracks);
@@ -1487,18 +1811,18 @@ void MainWindow::setupEditingActions() {
     action("actionPasteCues",tr("貼上字幕"),QKeySequence::Paste,[this]{
         pasteSubtitles(player->position(),trackSelector->currentData().toULongLong());
     });
-    action("actionSplitCue",tr("於播放指標分割字幕"),QKeySequence(),[this]{splitSubtitle(ui->subtitleTable->currentRow());});
+    action("actionSplitCue",tr("於播放指標分割字幕"),QKeySequence(),[this]{splitSubtitle(cueIndexAtTableRow(ui->subtitleTable->currentRow()));});
     refreshClipboard();
     connect(QApplication::clipboard(),&QClipboard::dataChanged,this,[this]{refreshClipboard();updateState();});
     ui->subtitleTable->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(ui->subtitleTable,&QWidget::customContextMenuRequested,this,[this](const QPoint &point) {
-        const int row=ui->subtitleTable->rowAt(point.y());
+        const int row=cueIndexAtTableRow(ui->subtitleTable->rowAt(point.y()));
         showTimelineMenu(ui->subtitleTable->viewport()->mapToGlobal(point),row,player->position(),trackSelector->currentData().toULongLong());
     });
 }
 
 void MainWindow::editSubtitle() {
-    const int row=ui->subtitleTable->currentRow();
+    const int row=cueIndexAtTableRow(ui->subtitleTable->currentRow());
     if(row<0 || row>=subtitles.size())return;
     editSubtitleById(subtitles[row].id);
 }
@@ -1511,7 +1835,9 @@ void MainWindow::editSubtitleById(quint64 id) {
     const QString text=QInputDialog::getMultiLineText(this,tr("修改字幕"),
         tr("每行顯示一行字幕；不可包含空白分隔行。"),subtitles[row].text,&ok);
     const int editedRow = ok ? cueRow(id) : -1;
-    if(editedRow >= 0 && trackEditable(subtitles[editedRow].trackId))ui->subtitleTable->item(editedRow,3)->setText(text);
+    const int tRow = editedRow >= 0 ? tableRowForCueId(id) : -1;
+    if(editedRow >= 0 && tRow >= 0 && trackEditable(subtitles[editedRow].trackId))
+        ui->subtitleTable->item(tRow,3)->setText(text);
 }
 
 void MainWindow::addSubtitleAt(qint64 time,quint64 track) {
@@ -1520,22 +1846,33 @@ void MainWindow::addSubtitleAt(qint64 time,quint64 track) {
                          qMin(player->duration(),SubtitleTimePolicy::limit-1));
     if(!SubtitleTimePolicy::valid(time,end))return;
     if(insertCue({int(subtitles.size())+1,time,end,tr("新字幕"),track})) {
-        ui->subtitleTable->selectRow(subtitles.size()-1);
-        ui->subtitleTable->setCurrentCell(subtitles.size()-1,3);
+        const int tRow = tableRowForCueId(subtitles.last().id);
+        if (tRow >= 0) {
+            ui->subtitleTable->selectRow(tRow);
+            ui->subtitleTable->setCurrentCell(tRow,3);
+        }
     }
 }
 
 void MainWindow::copySubtitles(bool cut) {
     if (cut && !videoReady()) return;
-    auto rows=ui->subtitleTable->selectionModel()->selectedRows();
-    if(rows.isEmpty())return;
-    if (cut) for (const auto &r : rows) if (!trackEditable(subtitles[r.row()].trackId)) return;
-    std::sort(rows.begin(),rows.end(),[](const QModelIndex &a,const QModelIndex &b){return a.row()<b.row();});
+    const auto selectedTableRows = ui->subtitleTable->selectionModel()->selectedRows();
+    if(selectedTableRows.isEmpty())return;
+    QVector<int> rows;
+    rows.reserve(selectedTableRows.size());
+    for (const auto &index : selectedTableRows) {
+        const int m = cueIndexAtTableRow(index.row());
+        if (m < 0) continue;
+        if (cut && !trackEditable(subtitles[m].trackId)) return;
+        rows.append(m);
+    }
+    if (rows.isEmpty()) return;
+    std::sort(rows.begin(),rows.end());
     qint64 origin=SubtitleTimePolicy::limit;int firstTrack=tracks.size();
-    for(const auto &r:rows){origin=qMin(origin,subtitles[r.row()].startMs);firstTrack=qMin(firstTrack,subtitleTrackIndex(tracks,subtitles[r.row()].trackId));}
+    for(int r:rows){origin=qMin(origin,subtitles[r].startMs);firstTrack=qMin(firstTrack,subtitleTrackIndex(tracks,subtitles[r].trackId));}
     QJsonArray cues;QStringList plain;
-    for(const auto &r:rows) {
-        const auto &cue=subtitles[r.row()];
+    for(int r:rows) {
+        const auto &cue=subtitles[r];
         QJsonObject encoded{{"start",cue.startMs-origin},{"end",cue.endMs-origin},
             {"lane",subtitleTrackIndex(tracks,cue.trackId)-firstTrack},{"text",cue.text}};
         ProjectFile::encodeCueAppearance(encoded,cue);
@@ -1619,9 +1956,9 @@ void MainWindow::pasteSubtitles(qint64 time,quint64 track) {
         QSignalBlocker blocker(ui->subtitleTable);
         QItemSelection selection;
         int first=-1;
-        for(int row=0;row<subtitles.size();++row)if(ids.contains(subtitles[row].id)) {
-            const auto index=ui->subtitleTable->model()->index(row,0);
-            selection.select(index,index);if(first<0)first=row;
+        for(int tRow=0;tRow<tableRowsToModel.size();++tRow)if(ids.contains(subtitles[tableRowsToModel[tRow]].id)) {
+            const auto index=ui->subtitleTable->model()->index(tRow,0);
+            selection.select(index,index);if(first<0)first=tRow;
         }
         auto *model=ui->subtitleTable->selectionModel();
         model->select(selection,QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);
@@ -1648,9 +1985,12 @@ void MainWindow::splitSubtitle(int row) {
 
 void MainWindow::showTimelineMenu(const QPoint &global,int row,qint64 time,quint64 track) {
     if(row>=0 && row<subtitles.size()) {
-        if(!ui->subtitleTable->selectionModel()->isRowSelected(row,QModelIndex()))ui->subtitleTable->selectRow(row);
-        ui->subtitleTable->selectionModel()->setCurrentIndex(ui->subtitleTable->model()->index(row,3),QItemSelectionModel::NoUpdate);
-        syncSelection();
+        const int tRow = tableRowForCueId(subtitles[row].id);
+        if (tRow >= 0) {
+            if(!ui->subtitleTable->selectionModel()->isRowSelected(tRow,QModelIndex()))ui->subtitleTable->selectRow(tRow);
+            ui->subtitleTable->selectionModel()->setCurrentIndex(ui->subtitleTable->model()->index(tRow,3),QItemSelectionModel::NoUpdate);
+            syncSelection();
+        }
     }
     QMenu menu(this);
     auto *add=menu.addAction(tr("新增字幕"));add->setEnabled(videoReady() && time>=0 && time<player->duration());
@@ -1766,7 +2106,12 @@ void MainWindow::updateMediaInspectionUi()
     else if (!media->error.isEmpty()) detail = media->error;
     else if (ready && !inspected) detail = tr("正在讀取影片輸出資訊…");
     else if (!ready) detail = tr("請先載入影片。");
-    videoExportAction->setEnabled(inspected && !exporter->busy());
+    const bool canExport = inspected && !exporter->busy();
+    videoExportAction->setEnabled(canExport);
+    if (exportToolbarButton) {
+        exportToolbarButton->setEnabled(canExport);
+        exportToolbarButton->setToolTip(detail.isEmpty() ? tr("輸出 MP4 影片") : detail);
+    }
     const auto tooltip = detail.isEmpty() ? QString() : QStringLiteral("<qt>%1</qt>").arg(detail.toHtmlEscaped());
     videoExportAction->setToolTip(tooltip);
     videoExportAction->setStatusTip(detail);
@@ -1774,29 +2119,41 @@ void MainWindow::updateMediaInspectionUi()
     mediaInspectionState->setText(exporter->busy() ? tr("輸出中") : !media->error.isEmpty() ? tr("影片輸出資訊無法使用") : tr("正在讀取影片資訊…"));
     mediaInspectionState->setToolTip(tooltip);
     mediaInspectionState->setAccessibleDescription(detail);
+    updateMediaAlertBar();
 }
 
 void MainWindow::configureFfmpeg()
 {
     QSettings preferences;
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("設定 FFmpeg"));
-    QFormLayout layout(&dialog);
-    QLineEdit executable(preferences.value("export/ffmpeg").toString());
-    executable.setPlaceholderText(tr("留空使用 PATH"));
-    QPushButton choose(tr("瀏覽…"));
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    layout.addRow(tr("FFmpeg 執行檔"), &executable);
-    layout.addRow(&choose);
-    layout.addRow(&buttons);
-    connect(&choose, &QPushButton::clicked, &dialog, [&] {
+    Ui::FfmpegConfigDialog dlgUi;
+    dlgUi.setupUi(&dialog);
+    dlgUi.executableEdit->setText(preferences.value("export/ffmpeg").toString());
+    dlgUi.buttonBox->button(QDialogButtonBox::Ok)->setText(tr("套用並重新探測"));
+    dlgUi.buttonBox->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
+
+    const auto updateDetected = [&] {
+        const QString custom = dlgUi.executableEdit->text().trimmed();
+        const QString ffmpeg = VideoExporter::resolveExecutable(custom);
+        const QString ffprobe = VideoExporter::resolveProbe(custom);
+        if (!ffmpeg.isEmpty() && !ffprobe.isEmpty()) {
+            dlgUi.detectedStatusLabel->setStyleSheet(QStringLiteral("color:#86EFAC;font-size:12px;"));
+            dlgUi.detectedStatusLabel->setText(tr("已偵測：%1\n探測工具：%2").arg(ffmpeg, ffprobe));
+        } else {
+            dlgUi.detectedStatusLabel->setStyleSheet(QStringLiteral("color:#FCA5A5;font-size:12px;"));
+            dlgUi.detectedStatusLabel->setText(tr("尚未偵測到完整的 ffmpeg／ffprobe，請確認路徑或系統 PATH。"));
+        }
+    };
+    connect(dlgUi.executableEdit, &QLineEdit::textChanged, &dialog, updateDetected);
+    connect(dlgUi.browseButton, &QPushButton::clicked, &dialog, [&] {
         const auto path = QFileDialog::getOpenFileName(&dialog, tr("選擇 FFmpeg 執行檔"));
-        if (!path.isEmpty()) executable.setText(path);
+        if (!path.isEmpty()) dlgUi.executableEdit->setText(path);
     });
-    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(dlgUi.buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(dlgUi.buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    updateDetected();
     if (dialog.exec() != QDialog::Accepted) return;
-    const auto path = executable.text().trimmed();
+    const auto path = dlgUi.executableEdit->text().trimmed();
     if (!path.isEmpty() && VideoExporter::resolveExecutable(path).isEmpty()) {
         QMessageBox::warning(this,tr("無法讀取 FFmpeg"),tr("請指定有效的 FFmpeg 執行檔。"));
         return;
@@ -1834,47 +2191,78 @@ void MainWindow::exportVideo()
     const auto exportTracks = tracks;
 
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("輸出 MP4 影片"));
-    QFormLayout layout(&dialog);
-    QLineEdit target(QFileInfo(s.source).absolutePath()+"/"+QFileInfo(s.source).completeBaseName()+"-subtitled.mp4");
-    QPushButton browse(tr("選擇輸出位置…"));
-    layout.addRow(tr("輸出檔案"), &target);
-    layout.addRow(&browse);
-    connect(&browse,&QPushButton::clicked,&dialog,[&]{
-        const auto path=QFileDialog::getSaveFileName(&dialog,tr("輸出影片"),target.text(),"MP4 (*.mp4)");
-        if(!path.isEmpty()) target.setText(path);
+    Ui::ExportVideoDialog dlgUi;
+    dlgUi.setupUi(&dialog);
+
+    int enabledTracks = 0;
+    QStringList excludedNames;
+    for (const auto &trItem : exportTracks) {
+        if (trItem.exportEnabled) ++enabledTracks;
+        else excludedNames.append(trItem.name);
+    }
+    dlgUi.sourceLabel->setText(tr("來源影片：%1（身分快照已鎖定）").arg(QFileInfo(s.source).fileName()));
+    dlgUi.videoSpecLabel->setText(tr("影像規格：%1×%2 · DAR %3 · 旋轉 %4°")
+        .arg(s.confirmedMedia.resolution.width()).arg(s.confirmedMedia.resolution.height())
+        .arg(s.confirmedMedia.displayAspect > 0 ? QString::number(s.confirmedMedia.displayAspect, 'f', 2) : tr("自動"))
+        .arg(s.confirmedMedia.rotation));
+    dlgUi.fontSizeLabel->setText(tr("專案字幕字級：%1（1080p 基準）· 編輯外框與提線不會繪入影片").arg(s.style.size));
+    dlgUi.trackSummaryLabel->setText(tr("輸出軌道：%1 / %2 軌").arg(enabledTracks).arg(exportTracks.size()));
+    if (excludedNames.isEmpty()) {
+        dlgUi.excludedTracksLabel->hide();
+    } else {
+        dlgUi.excludedTracksLabel->setText(tr("已停用影片輸出之軌道（不繪入 MP4）：%1").arg(excludedNames.join(QStringLiteral("、"))));
+        dlgUi.excludedTracksLabel->show();
+    }
+    dlgUi.unknownDurationLabel->setVisible(!s.confirmedMedia.hasVideoDuration);
+
+    dlgUi.targetEdit->setText(QFileInfo(s.source).absolutePath() + "/" + QFileInfo(s.source).completeBaseName() + "-subtitled.mp4");
+    connect(dlgUi.browseButton, &QPushButton::clicked, &dialog, [&] {
+        const auto path = QFileDialog::getSaveFileName(&dialog, tr("輸出影片"), dlgUi.targetEdit->text(), "MP4 (*.mp4)");
+        if (!path.isEmpty()) dlgUi.targetEdit->setText(path);
     });
-    QComboBox quality;
-    quality.addItem(tr("高畫質"),exportQualityCrfs[0]);
-    quality.addItem(tr("標準畫質"),exportQualityCrfs[1]);
-    quality.addItem(tr("較小檔案"),exportQualityCrfs[2]);
-    quality.setCurrentIndex(1);
-    layout.addRow(tr("畫質"),&quality);
-    QLabel font(tr("%1（1080p 基準）").arg(s.style.size));
-    layout.addRow(tr("專案字幕字級"), &font);
-    QComboBox audioChoice;
-    audioChoice.addItem(tr("自動選擇第一條有效音訊"),-1);
-    audioChoice.addItem(tr("無音訊／靜音"),-2);
+    dlgUi.qualityCombo->addItem(tr("高畫質 (CRF 18)"), exportQualityCrfs[0]);
+    dlgUi.qualityCombo->addItem(tr("標準畫質 (CRF 23)"), exportQualityCrfs[1]);
+    dlgUi.qualityCombo->addItem(tr("較小檔案 (CRF 28)"), exportQualityCrfs[2]);
+    dlgUi.qualityCombo->setCurrentIndex(1);
+
+    dlgUi.audioCombo->addItem(tr("自動選擇第一條有效音訊"), -1);
+    dlgUi.audioCombo->addItem(tr("無音訊／靜音"), -2);
     for (const auto &track : s.confirmedMedia.audioDetails)
-        audioChoice.addItem(tr("串流 #%1 · %2 · %3").arg(track.index).arg(track.language,track.title),track.index);
-    layout.addRow(tr("音訊流"), &audioChoice);
-    QLabel unknownDuration(tr("來源影片流時長未知，輸出仍會完整解碼及核對影格數。"));
-    unknownDuration.setWordWrap(true);
-    if (!s.confirmedMedia.hasVideoDuration) layout.addRow(&unknownDuration);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons.button(QDialogButtonBox::Ok)->setText(tr("開始輸出"));
-    layout.addRow(&buttons);
-    connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
-    connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        dlgUi.audioCombo->addItem(tr("串流 #%1 · %2 · %3").arg(track.index).arg(track.language, track.title), track.index);
+
+    auto *okBtn = dlgUi.buttonBox->button(QDialogButtonBox::Ok);
+    okBtn->setText(tr("開始輸出"));
+    okBtn->setProperty("emphasis", QStringLiteral("primary"));
+    dlgUi.buttonBox->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
+
+    const auto validateTarget = [&] {
+        auto check = s;
+        check.target = VideoExporter::normalizedTarget(dlgUi.targetEdit->text());
+        check.overwrite = true;
+        const auto err = VideoExporter::targetError(check);
+        dlgUi.targetWarningLabel->setVisible(!err.isEmpty());
+        dlgUi.targetWarningLabel->setStyleSheet(err.isEmpty() ? QString()
+            : QStringLiteral("background:#3E1919;border:1px solid #993333;color:#FCA5A5;padding:3px 6px;font-size:12px;"));
+        dlgUi.targetWarningLabel->setText(err);
+    };
+    connect(dlgUi.targetEdit, &QLineEdit::textChanged, &dialog, validateTarget);
+    validateTarget();
+
+    connect(dlgUi.configureFfmpegButton, &QPushButton::clicked, &dialog, [&] {
+        dialog.reject();
+        configureFfmpeg();
+    });
+    connect(dlgUi.buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(dlgUi.buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted) return;
     if (revision != media->revision || !videoReady() || !(currentVideoTrack() == s.previewTrack)
         || !verifyLoadedSource()) {
         QMessageBox::warning(this,tr("來源已變更"),tr("請等待目前影片資訊讀取完成後再輸出。"));
         return;
     }
-    s.target = VideoExporter::normalizedTarget(target.text());
-    s.crf = quality.currentData().toInt();
-    s.selectedAudioStream = audioChoice.currentData().toInt();
+    s.target = VideoExporter::normalizedTarget(dlgUi.targetEdit->text());
+    s.crf = dlgUi.qualityCombo->currentData().toInt();
+    s.selectedAudioStream = dlgUi.audioCombo->currentData().toInt();
     auto check = s;
     check.overwrite = true;
     const auto error = VideoExporter::targetError(check);

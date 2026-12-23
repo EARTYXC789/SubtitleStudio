@@ -17,11 +17,13 @@
 #include <cmath>
 #include "subtitlemodel.h"
 #include "trackcolor.h"
+#include "studiotheme.h"
 
 TimelineWidget::TimelineWidget(const QVector<SubtitleItem> *data, QWidget *parent)
     : QAbstractScrollArea(parent), edgeTimer(new QTimer(this)),
       seekTimer(new QTimer(this)), items(data) {
-    setObjectName("timelineWidget"); setMinimumHeight(110); setMaximumHeight(220);
+    setObjectName("timelineWidget"); setMinimumHeight(110); setMaximumHeight(420);
+    setFrameShape(QFrame::NoFrame);
     setFocusPolicy(Qt::StrongFocus); viewport()->setMouseTracking(true);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, [this] {
@@ -85,18 +87,23 @@ QRect TimelineWidget::cueRect(int row) const { return timeRect((*items)[row].sta
 qint64 TimelineWidget::tickInterval() const { qint64 tick=1000; while(tick/scale<130)tick*=2; return tick; }
 void TimelineWidget::resizeEvent(QResizeEvent *e) { QAbstractScrollArea::resizeEvent(e); updateRanges(); }
 void TimelineWidget::paintEvent(QPaintEvent *event) {
-    QPainter p(viewport()); p.fillRect(viewport()->rect(),QColor("#1b222d"));
+    QPainter p(viewport()); p.fillRect(viewport()->rect(), QColor("#141414"));
     p.save(); p.setClipRect(QRect(labelWidth,0,qMax(0,viewport()->width()-labelWidth),viewport()->height()));
+    // Ruler strip
+    p.fillRect(QRect(labelWidth, 0, qMax(0, viewport()->width() - labelWidth), 30), QColor("#1E1E1E"));
+    p.setPen(QColor("#333333"));
+    p.drawLine(labelWidth, 29, viewport()->width(), 29);
     const qint64 offset=horizontalScrollBar()->value(), tick=tickInterval();
     const qint64 first=offset*scale/tick*tick;
     for(qint64 t=first;t/scale-offset+labelWidth<viewport()->width();t+=tick) {
         int x=int(t/scale-offset+labelWidth);
-        p.setPen(QPen(QColor("#465161"),1,Qt::DashLine));p.drawLine(x,29,x,viewport()->height());
-        p.setPen(QColor("#b6c6db"));p.drawLine(x,22,x,29);p.drawText(x+3,17,SubtitleItem::formatTime(t));
+        p.setPen(QPen(QColor("#2A2A2A"),1,Qt::DashLine));p.drawLine(x,30,x,viewport()->height());
+        p.setPen(QColor("#A4A4A4"));p.drawLine(x,21,x,29);p.drawText(x+4,17,SubtitleItem::formatTime(t));
         for(int n=1;n<5;++n) {
             int mx=int((t+tick*n/5)/scale-offset+labelWidth);
-            p.drawLine(mx,26,mx,29); p.setPen(QPen(QColor("#303b49"),1,Qt::DashLine));
-            p.drawLine(mx,30,mx,viewport()->height());p.setPen(QColor("#b6c6db"));
+            p.setPen(QColor("#525252"));p.drawLine(mx,25,mx,29);
+            p.setPen(QPen(QColor("#1D1D1D"),1,Qt::DashLine));
+            p.drawLine(mx,30,mx,viewport()->height());
         }
     }
     if(visibleRowsDirty) {
@@ -105,11 +112,33 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         visibleRowsDirty=false;
     }
     p.setClipRect(QRect(labelWidth,30,qMax(0,viewport()->width()-labelWidth),qMax(0,viewport()->height()-30)));
-    auto drawCue=[&](const QRect &r,const QString &text,bool highlight,bool invalid=false, quint64 trackId=1) {
-        p.setPen(QPen((invalid?QColor("#ef6464"):subtitleTrackColor(trackId)),highlight?3:1));
-        p.setBrush(highlight?QColor("#344f73"):QColor("#26364a"));p.drawRect(r.adjusted(0,1,0,-1));
-        p.setPen(QColor("#e1e8f0"));auto visible=r.intersected(QRect(labelWidth,0,viewport()->width()-labelWidth,viewport()->height()));
-        p.drawText(visible.adjusted(5,0,-5,0),Qt::AlignVCenter,fontMetrics().elidedText(text.simplified(),Qt::ElideRight,qMax(0,visible.width()-10)));
+    auto trackInfo = [this](quint64 trackId) -> const SubtitleTrack* {
+        if (!tracks) return nullptr;
+        const int idx = subtitleTrackIndex(*tracks, trackId);
+        return idx >= 0 ? &(*tracks)[idx] : nullptr;
+    };
+    auto drawCue=[&](const QRect &r,const QString &text,bool highlight,bool invalid=false, quint64 trackId=1, bool draft=false) {
+        const auto *tr = trackInfo(trackId);
+        const bool locked = tr && tr->locked;
+        const bool hidden = tr && !tr->visible;
+        const QColor accent = invalid ? QColor("#EF4444") : draft ? StudioTheme::dragGuideColor() : subtitleTrackColor(trackId);
+        const QColor fill = invalid ? QColor("#3A1A1A")
+            : draft ? QColor("#3A1822")
+            : highlight ? QColor("#3E3E3E")
+            : locked ? QColor("#1C1C1C") : QColor("#262626");
+        QPen borderPen(accent, highlight || draft || invalid ? 2 : 1);
+        if (draft || hidden || locked) borderPen.setStyle(Qt::DashLine);
+        p.setPen(borderPen);
+        p.setBrush(fill);
+        const QRect box = r.adjusted(0, 1, 0, -1);
+        p.drawRect(box);
+        if (box.width() >= 6) {
+            p.fillRect(QRect(box.left() + 1, box.top() + 1, 3, qMax(1, box.height() - 1)), accent);
+        }
+        p.setPen(locked ? QColor("#7A7A7A") : highlight ? QColor("#FFFFFF") : QColor("#E2E2E2"));
+        auto visible=r.intersected(QRect(labelWidth,0,viewport()->width()-labelWidth,viewport()->height()));
+        const QString display = locked ? (QStringLiteral("[鎖] ") + text.simplified()) : text.simplified();
+        p.drawText(visible.adjusted(7,0,-5,0),Qt::AlignVCenter,fontMetrics().elidedText(display,Qt::ElideRight,qMax(0,visible.width()-12)));
     };
     // Exact screen rectangles are opaque. Draw only the topmost identical
     // rectangle, retaining selected-cue precedence and all partial overlaps.
@@ -124,30 +153,49 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         if(event->region().intersects(r) && covered.emplace(r.x(),r.y(),r.width()).second)paintRows.append(row);
     }
     for(auto it=paintRows.crbegin();it!=paintRows.crend();++it)
-        drawCue(cueRect(*it),(*items)[*it].text,selected.contains((*items)[*it].id),false,(*items)[*it].trackId);
+        drawCue(cueRect(*it),(*items)[*it].text,selected.contains((*items)[*it].id),false,(*items)[*it].trackId,false);
     if(moved && editRow>=0) {
         int lane=tracks?subtitleTrackIndex(*tracks,previewTrack):0;
-        drawCue(timeRect(previewStart,previewEnd,lane),SubtitleItem::formatTime(previewStart)+" – "+SubtitleItem::formatTime(previewEnd)+"  "+original.text,true,!validEdit,previewTrack);
+        drawCue(timeRect(previewStart,previewEnd,lane),SubtitleItem::formatTime(previewStart)+" – "+SubtitleItem::formatTime(previewEnd)+"  "+original.text,true,!validEdit,previewTrack,true);
     }
     if(!videoName.isEmpty() && duration>0) {
-        auto r=timeRect(0,duration,laneCount);p.setPen(QColor("#68ad98"));p.setBrush(QColor("#284b44"));p.drawRect(r);
-        p.drawText(r.intersected(viewport()->rect()).adjusted(5,0,-5,0),Qt::AlignVCenter,QString("%1 [00:00:00,000 – %2]").arg(videoName,SubtitleItem::formatTime(duration)));
+        auto r=timeRect(0,duration,laneCount);p.setPen(QColor("#484848"));p.setBrush(QColor("#222222"));p.drawRect(r);
+        p.setPen(QColor("#A4A4A4"));
+        p.drawText(r.intersected(viewport()->rect()).adjusted(6,0,-6,0),Qt::AlignVCenter,QString("%1 [00:00:00,000 – %2]").arg(videoName,SubtitleItem::formatTime(duration)));
     }
     p.setClipRect(QRect(labelWidth,0,qMax(0,viewport()->width()-labelWidth),viewport()->height()));
     qint64 x=position/scale-offset+labelWidth;
     if(x>=labelWidth && x<viewport()->width()) {
-        p.setPen(QPen(QColor("#ef6464"),2));p.drawLine(int(x),0,int(x),viewport()->height());p.setBrush(QColor("#ef6464"));
-        p.drawPolygon(QPolygon({QPoint(int(x)-7,0),QPoint(int(x)+7,0),QPoint(int(x)+7,8),QPoint(int(x),15),QPoint(int(x)-7,8)}));
+        p.setPen(QPen(QColor("#EF4444"),2));p.drawLine(int(x),0,int(x),viewport()->height());p.setBrush(QColor("#EF4444"));
+        p.drawPolygon(QPolygon({QPoint(int(x)-6,0),QPoint(int(x)+6,0),QPoint(int(x)+6,8),QPoint(int(x),14),QPoint(int(x)-6,8)}));
     }
-    p.restore();p.fillRect(QRect(0,0,labelWidth,viewport()->height()),QColor("#232c39"));p.setPen(QColor("#c9d3e0"));
+    p.restore();
+    p.fillRect(QRect(0,0,labelWidth,viewport()->height()),QColor("#232323"));
+    p.setPen(QColor("#333333"));
+    p.drawLine(labelWidth - 1, 0, labelWidth - 1, viewport()->height());
     p.setClipRect(QRect(0,30,labelWidth,qMax(0,viewport()->height()-30)));
     for(int lane=0;lane<=laneCount;++lane) {
         QRect r(0,32+lane*34-verticalScrollBar()->value(),labelWidth-4,28);
         if(r.bottom()<30)continue;
-        p.setPen(lane<laneCount && tracks?subtitleTrackColor((*tracks)[lane].id):QColor("#c9d3e0"));
-        p.drawText(r.adjusted(6,0,-4,0),Qt::AlignVCenter,lane==laneCount?"V1  影片":tracks?subtitleTrackLabel((*tracks)[lane]):QStringLiteral("S1"));
+        if (lane < laneCount && tracks) {
+            const auto &tr = (*tracks)[lane];
+            p.fillRect(QRect(0, r.top() + 2, 3, r.height() - 4), subtitleTrackColor(tr.id));
+            QString flags;
+            if (!tr.visible) flags += QStringLiteral("隱");
+            if (tr.locked) flags += QStringLiteral("鎖");
+            if (!tr.exportEnabled) flags += QStringLiteral("停");
+            const QString label = flags.isEmpty() ? subtitleTrackLabel(tr)
+                : QStringLiteral("%1 [%2]").arg(tr.name, flags);
+            p.setPen(tr.locked ? QColor("#888888") : subtitleTrackColor(tr.id));
+            p.drawText(r.adjusted(7,0,-2,0),Qt::AlignVCenter,fontMetrics().elidedText(label, Qt::ElideRight, qMax(10, r.width() - 9)));
+        } else {
+            p.setPen(QColor("#A4A4A4"));
+            p.drawText(r.adjusted(7,0,-4,0),Qt::AlignVCenter,lane==laneCount?QStringLiteral("V1 影片"):QStringLiteral("S1"));
+        }
     }
-    p.setClipping(false);p.fillRect(QRect(0,0,labelWidth,30),QColor("#232c39"));p.drawText(QRect(6,0,labelWidth-6,30),Qt::AlignVCenter,tr("字幕軌道"));
+    p.setClipping(false);p.fillRect(QRect(0,0,labelWidth - 1,29),QColor("#232323"));
+    p.setPen(QColor("#333333"));p.drawLine(0, 29, labelWidth, 29);
+    p.setPen(QColor("#A4A4A4"));p.drawText(QRect(7,0,labelWidth-8,29),Qt::AlignVCenter,tr("字幕軌道"));
 }
 qint64 TimelineWidget::rawTimeAt(int x) const { return (qint64(x)-labelWidth+horizontalScrollBar()->value())*scale; }
 qint64 TimelineWidget::targetAt(int x) const { return qBound(qint64(0),rawTimeAt(x),duration); }

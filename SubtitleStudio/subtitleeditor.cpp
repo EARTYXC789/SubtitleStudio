@@ -2,9 +2,18 @@
 #include "mainwindow.h"
 #include "videopreviewwidget.h"
 #include "trackcolor.h"
+#include "studiotheme.h"
+#ifdef SUBTITLESTUDIO_QMAKE_BUILD
+#include <generated-ui/ui_subtitlestyledialog.h>
+#include <generated-ui/ui_subtitleplacementdialog.h>
+#else
+#include <ui_subtitlestyledialog.h>
+#include <ui_subtitleplacementdialog.h>
+#endif
 
 #include <QAction>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -12,6 +21,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFontDialog>
 #include <QFormLayout>
 #include <QHash>
 #include <QHBoxLayout>
@@ -28,6 +38,8 @@
 #include <QSet>
 #include <QSignalBlocker>
 #include <QStatusBar>
+#include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -130,11 +142,51 @@ QVariant parsedValue(const SubtitleStyles::Property &field, const QString &text)
     return field.type == Type::Decimal ? QVariant(number) : QVariant(int(number));
 }
 
+class ColorSwatch final : public QWidget {
+public:
+    explicit ColorSwatch(QWidget *parent = nullptr) : QWidget(parent) {
+        setFixedSize(24, 20);
+    }
+    void setColor(const QColor &value) {
+        if (color == value) return;
+        color = value;
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        constexpr int sz = 5;
+        for (int y = 0; y < height(); y += sz)
+            for (int x = 0; x < width(); x += sz)
+                p.fillRect(x, y, sz, sz, ((x / sz + y / sz) % 2 == 0) ? QColor("#4A4A4A") : QColor("#282828"));
+        if (color.isValid()) p.fillRect(rect(), color);
+        p.setPen(QColor("#666666"));
+        p.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+private:
+    QColor color;
+};
+
+int stylePropertyTabIndex(const QByteArray &key)
+{
+    if (key == "family" || key == "size" || key == "weight" || key == "italic"
+        || key == "underline" || key == "strikeOut" || key == "letterSpacing") return 0;
+    if (key == "textColor" || key == "outlineColor" || key == "outlineWidth") return 1;
+    if (key == "backgroundColor" || key == "backgroundPadding" || key == "backgroundRadius") return 3;
+    if (key == "shadowColor" || key == "shadowX" || key == "shadowY" || key == "shadowBlur") return 4;
+    return 2;
+}
+
 class StyleSample final : public QWidget {
 public:
     explicit StyleSample(QWidget *parent) : QWidget(parent) {
-        setMinimumHeight(130);
+        setMinimumHeight(136);
         setAccessibleName(tr("字幕樣式預覽"));
+    }
+    void setCheckerboard(bool enabled) {
+        if (checkerboard == enabled) return;
+        checkerboard = enabled;
+        update();
     }
     void setCaption(RenderCaption value) {
         if (caption == value) return;
@@ -152,10 +204,25 @@ protected:
     void paintEvent(QPaintEvent *) override {
         const auto frame = SubtitleRenderer::fit(rect(), 16.0 / 9);
         QPainter painter(this);
-        painter.fillRect(frame, palette().brush(QPalette::Base));
+        painter.fillRect(rect(), QColor("#101010"));
+        if (checkerboard) {
+            painter.save();
+            painter.setClipRect(frame);
+            constexpr int sz = 10;
+            for (int y = int(frame.top()); y < int(frame.bottom()) + sz; y += sz)
+                for (int x = int(frame.left()); x < int(frame.right()) + sz; x += sz)
+                    painter.fillRect(x, y, sz, sz, (((x - int(frame.left())) / sz + (y - int(frame.top())) / sz) % 2 == 0)
+                                     ? QColor("#363636") : QColor("#222222"));
+            painter.restore();
+        } else {
+            painter.fillRect(frame, Qt::black);
+        }
         SubtitleRenderer::paint(painter, layout, frame);
+        painter.setPen(QColor("#3E3E3E"));
+        painter.drawRect(frame.adjusted(0, 0, -1, -1));
     }
 private:
+    bool checkerboard = true;
     RenderCaption caption;
     SubtitleLayout layout;
 };
@@ -327,64 +394,122 @@ void SubtitleEditor::State::editStyles(Scope scope)
     auto newProject = projectBefore;
 
     QDialog dialog(&w);
+    Ui::SubtitleStyleDialog ui;
+    ui.setupUi(&dialog);
     dialog.setObjectName("subtitleStyleDialog");
     dialog.setWindowTitle(scope == Project ? tr("專案字幕樣式") : scope == Track ? tr("軌道樣式") : tr("選取字幕樣式"));
-    QVBoxLayout body(&dialog);
-    QLabel description(scope == Project ? tr("更新專案預設。字級與距離使用 1080p 參考像素。")
-        : tr("保留會維持各筆原值。繼承會清除指定欄位的覆寫。"), &dialog);
-    description.setWordWrap(true);
-    body.addWidget(&description);
-    StyleSample sample(&dialog);
-    body.addWidget(&sample);
-    QLabel status(&dialog);
-    status.setObjectName("subtitleStyleStatus");
-    status.setTextFormat(Qt::PlainText);
-    status.setWordWrap(true);
-    body.addWidget(&status);
-    QScrollArea scroll(&dialog);
-    scroll.setWidgetResizable(true);
-    auto *formWidget = new QWidget;
-    auto *form = new QFormLayout(formWidget);
-    scroll.setWidget(formWidget);
-    body.addWidget(&scroll, 1);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    body.addWidget(&buttons);
-    QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    ui.scopeTitleLabel->setText(scope == Project ? tr("專案預設樣式（L1 專案層）")
+        : scope == Track ? tr("軌道樣式覆寫（L2 軌道：%1）").arg(subtitleTrackLabel(trackBefore))
+        : tr("選取字幕樣式覆寫（L3 字幕 · 已選 %1 筆）").arg(before.size()));
+    ui.scopeDescriptionLabel->setText(scope == Project
+        ? tr("更新專案預設值（字級與距離使用 1080p 參考像素）。未覆寫的軌道與字幕將即時連動。")
+        : tr("繼承鏈：專案預設 → 軌道 → 字幕。「保留」維持原值，「覆寫」指定新值，「恢復繼承」清除覆寫。"));
+
+    auto *sample = new StyleSample(ui.sampleHost);
+    ui.sampleHostLayout->addWidget(sample);
+    QObject::connect(ui.sampleBackdropToggle, &QToolButton::toggled, sample, &StyleSample::setCheckerboard);
+    ui.styleInheritAll->setVisible(scope != Project);
+    ui.buttonBox->button(QDialogButtonBox::Ok)->setText(tr("確定"));
+    ui.buttonBox->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
+    QObject::connect(ui.buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(ui.buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    QFormLayout *tabForms[5] = {
+        ui.formTypography, ui.formColorOutline, ui.formLayoutSafe, ui.formBackground, ui.formShadow
+    };
+    const QString tabNames[5] = {
+        tr("字體與文字"), tr("色彩與描邊"), tr("排版與安全區"), tr("背景底框"), tr("文字陰影")
+    };
 
     struct Control {
         SubtitleStyles::Property property;
+        int tabIndex;
+        QLabel *dot;
         QComboBox *mode;
         QLineEdit *text;
         QComboBox *choices;
-        QPushButton *color;
+        QPushButton *extra;
+        ColorSwatch *swatch;
+        bool initiallyOverridden;
+        bool initiallyMixed;
     };
     QVector<Control> fields;
+
+    const auto setInvalidVisual = [](QWidget *widget, bool invalid) {
+        if (!widget) return;
+        if (widget->property("invalid").toBool() == invalid) return;
+        widget->setProperty("invalid", invalid);
+        widget->style()->unpolish(widget);
+        widget->style()->polish(widget);
+    };
+
     const auto refresh = [&] {
         auto values = original;
         QString invalid;
+        int overrideCount = 0, mixedCount = 0, errorCount = 0;
+        int tabOverrides[5] = {}, tabMixed[5] = {}, tabErrors[5] = {};
         for (const auto &control : fields) {
             const auto &p = control.property;
             const auto key = QLatin1String(p.key);
             const int mode = control.mode->currentIndex();
             if (control.choices) control.choices->setEnabled(mode == 1);
             if (control.text) control.text->setEnabled(mode == 1);
-            if (control.color) control.color->setEnabled(mode == 1);
-            if (mode == 0) continue;
+            if (control.extra) control.extra->setEnabled(mode == 1);
+            bool fieldInvalid = false;
+            if (mode == 0) {
+                if (control.initiallyMixed) { ++mixedCount; ++tabMixed[control.tabIndex]; }
+                else if (control.initiallyOverridden) { ++overrideCount; ++tabOverrides[control.tabIndex]; }
+                setInvalidVisual(control.text, false);
+                control.dot->setStyleSheet(control.initiallyMixed ? QStringLiteral("color:#C084FC;")
+                    : control.initiallyOverridden ? QStringLiteral("color:#ECECEC;") : QStringLiteral("color:#5A5A5A;"));
+                continue;
+            }
             if (mode == 2) {
                 for (auto &v : values) v.remove(key);
+                setInvalidVisual(control.text, false);
+                control.dot->setStyleSheet(QStringLiteral("color:#22C55E;"));
                 continue;
             }
             const auto value = control.choices ? control.choices->currentData() : parsedValue(p, control.text->text());
-            if (!value.isValid() || !SubtitleStyles::valid(p, value)) {
-                invalid = tr("請檢查「%1」的值。").arg(QString::fromUtf8(p.label));
-                break;
+            if (control.swatch) {
+                control.swatch->setColor(value.isValid() ? value.value<QColor>() : QColor());
             }
-            for (auto &v : values) v.insert(key, value);
+            if (!value.isValid() || !SubtitleStyles::valid(p, value)) {
+                fieldInvalid = true;
+                ++errorCount;
+                ++tabErrors[control.tabIndex];
+                if (invalid.isEmpty())
+                    invalid = tr("請檢查「%1」的值。").arg(QString::fromUtf8(p.label));
+            } else {
+                ++overrideCount;
+                ++tabOverrides[control.tabIndex];
+                for (auto &v : values) v.insert(key, value);
+            }
+            setInvalidVisual(control.text, fieldInvalid);
+            control.dot->setStyleSheet(fieldInvalid ? QStringLiteral("color:#EF4444;") : QStringLiteral("color:#FFFFFF;"));
         }
-        buttons.button(QDialogButtonBox::Ok)->setEnabled(invalid.isEmpty());
+
+        for (int t = 0; t < 5; ++t) {
+            QString title = tabNames[t];
+            if (tabErrors[t] > 0) title += QStringLiteral(" (!)");
+            else if (tabMixed[t] > 0 || tabOverrides[t] > 0) title += QStringLiteral(" •");
+            ui.styleTabs->setTabText(t, title);
+        }
+        ui.overrideCountBadge->setVisible(scope != Project && overrideCount > 0);
+        ui.overrideCountBadge->setText(tr("覆寫 %1").arg(overrideCount));
+        ui.overrideCountBadge->setStyleSheet(QStringLiteral("background:#3A3A3A;border:1px solid #888888;color:#FFFFFF;padding:1px 6px;font-size:11px;"));
+        ui.mixedCountBadge->setVisible(mixedCount > 0);
+        ui.mixedCountBadge->setText(tr("混合 %1").arg(mixedCount));
+        ui.mixedCountBadge->setStyleSheet(QStringLiteral("background:#30223E;border:1px solid #C084FC;color:#E9D5FF;padding:1px 6px;font-size:11px;"));
+        ui.errorCountBadge->setVisible(errorCount > 0);
+        ui.errorCountBadge->setText(tr("錯誤 %1").arg(errorCount));
+        ui.errorCountBadge->setStyleSheet(QStringLiteral("background:#3E1919;border:1px solid #EF4444;color:#FCA5A5;padding:1px 6px;font-size:11px;"));
+
+        ui.buttonBox->button(QDialogButtonBox::Ok)->setEnabled(invalid.isEmpty());
         if (!invalid.isEmpty()) {
-            status.setText(invalid);
+            ui.subtitleStyleStatus->setStyleSheet(QStringLiteral("background:#3E1919;border:1px solid #993333;color:#FCA5A5;padding:4px 8px;"));
+            ui.subtitleStyleStatus->setText(invalid);
+            ui.subtitleStyleStatus->setVisible(true);
             return;
         }
         overrides = std::move(values);
@@ -406,8 +531,12 @@ void SubtitleEditor::State::editStyles(Scope scope)
             sampleTrack = *track(edited.first().trackId);
             sampleCue.styleOverride = edited.first().styleOverride;
         }
-        sample.setCaption(SubtitleRenderer::resolve(sampleCue, sampleTrack, newProject));
-        status.setText(sample.status());
+        sample->setCaption(SubtitleRenderer::resolve(sampleCue, sampleTrack, newProject));
+        const QString warn = sample->status();
+        ui.subtitleStyleStatus->setText(warn);
+        ui.subtitleStyleStatus->setVisible(!warn.isEmpty());
+        ui.subtitleStyleStatus->setStyleSheet(warn.isEmpty() ? QString()
+            : QStringLiteral("background:#362B12;border:1px solid #85681C;color:#FDE047;padding:4px 8px;"));
         redraw();
     };
 
@@ -415,23 +544,31 @@ void SubtitleEditor::State::editStyles(Scope scope)
     for (const auto &field : SubtitleStyles::properties()) {
         using Type = SubtitleStyles::Type;
         const auto key = QLatin1String(field.key);
-        auto *row = new QWidget(formWidget);
+        const int tabIdx = stylePropertyTabIndex(QByteArray(field.key));
+        auto *form = tabForms[tabIdx];
+        auto *row = new QWidget(form->parentWidget());
         auto *line = new QHBoxLayout(row);
         line->setContentsMargins(0, 0, 0, 0);
+        line->setSpacing(6);
+        auto *dot = new QLabel(QStringLiteral("●"), row);
+        dot->setFixedWidth(12);
+        line->addWidget(dot);
         auto *mode = new QComboBox(row);
         mode->setObjectName(QStringLiteral("styleMode_") + key);
+        mode->setMinimumWidth(116);
         const auto first = effective.first().value(key);
         const bool mixed = [&] {
             for (int i = 1; i < effective.size(); ++i)
                 if (effective[i].value(key) != first || original[i].contains(key) != original.first().contains(key)) return true;
             return false;
         }();
+        const bool overridden = scope != Project && original.first().contains(key);
         mode->addItem(mixed ? tr("保留（混合）") : scope == Project ? tr("保留")
-            : original.first().contains(key) ? tr("保留（覆寫）") : tr("保留（繼承）"));
+            : overridden ? tr("保留（覆寫）") : tr("保留（繼承）"));
         mode->addItem(scope == Project ? tr("修改") : tr("覆寫"));
         if (scope != Project) mode->addItem(tr("恢復繼承"));
         line->addWidget(mode);
-        Control control{field, mode, nullptr, nullptr, nullptr};
+        Control control{field, tabIdx, dot, mode, nullptr, nullptr, nullptr, nullptr, overridden, mixed};
         if (field.type == Type::Horizontal || field.type == Type::Vertical || field.type == Type::Boolean) {
             auto *choices = new QComboBox(row);
             if (field.type == Type::Horizontal) {
@@ -452,6 +589,12 @@ void SubtitleEditor::State::editStyles(Scope scope)
             control.choices = choices;
             QObject::connect(choices, &QComboBox::currentIndexChanged, &liveUpdates, refresh);
         } else {
+            if (field.type == Type::Color) {
+                auto *swatch = new ColorSwatch(row);
+                swatch->setColor(first.value<QColor>());
+                line->addWidget(swatch);
+                control.swatch = swatch;
+            }
             auto *input = new QLineEdit(typeText(field, first), row);
             input->setObjectName(QStringLiteral("styleValue_") + key);
             input->setMaxLength(field.type == Type::Family ? 128 : field.type == Type::Color ? 9 : 32);
@@ -461,10 +604,19 @@ void SubtitleEditor::State::editStyles(Scope scope)
             if (field.type == Type::Color) {
                 auto *picker = new QPushButton(tr("選色…"), row);
                 line->addWidget(picker);
-                control.color = picker;
+                control.extra = picker;
                 QObject::connect(picker, &QPushButton::clicked, &dialog, [input, &dialog] {
                     const auto color = QColorDialog::getColor(QColor(input->text()), &dialog, tr("顏色與透明度"), QColorDialog::ShowAlphaChannel);
                     if (color.isValid()) input->setText(color.name(QColor::HexArgb).toUpper());
+                });
+            } else if (field.type == Type::Family) {
+                auto *fontBtn = new QPushButton(tr("選字型…"), row);
+                line->addWidget(fontBtn);
+                control.extra = fontBtn;
+                QObject::connect(fontBtn, &QPushButton::clicked, &dialog, [input, &dialog] {
+                    bool ok = false;
+                    const QFont picked = QFontDialog::getFont(&ok, QFont(input->text()), &dialog, tr("選擇字幕字型"));
+                    if (ok && !picked.family().trimmed().isEmpty()) input->setText(picked.family());
                 });
             }
         }
@@ -476,10 +628,7 @@ void SubtitleEditor::State::editStyles(Scope scope)
         QObject::connect(mode, &QComboBox::currentIndexChanged, &liveUpdates, refresh);
     }
     if (scope != Project) {
-        auto *inheritAll = new QPushButton(tr("全部恢復繼承"), &dialog);
-        inheritAll->setObjectName("styleInheritAll");
-        body.insertWidget(body.count() - 1, inheritAll);
-        QObject::connect(inheritAll, &QPushButton::clicked, &liveUpdates, [&] {
+        QObject::connect(ui.styleInheritAll, &QPushButton::clicked, &liveUpdates, [&] {
             for (const auto &field : fields) {
                 const QSignalBlocker block(field.mode);
                 field.mode->setCurrentIndex(2);
@@ -488,7 +637,6 @@ void SubtitleEditor::State::editStyles(Scope scope)
         });
     }
     refresh();
-    dialog.resize(570, 640);
     const bool accepted = dialog.exec() == QDialog::Accepted;
     clearDrafts();
     if (accepted) {
@@ -564,76 +712,99 @@ void SubtitleEditor::State::editPlacement()
     pause();
 
     QDialog dialog(&w);
+    Ui::SubtitlePlacementDialog ui;
+    ui.setupUi(&dialog);
     dialog.setObjectName("subtitlePlacementDialog");
-    dialog.setWindowTitle(tr("字幕定位與文字區域"));
-    QFormLayout form(&dialog);
-    QComboBox mode(&dialog), anchor(&dialog);
-    mode.setObjectName("placementMode");
-    mode.addItems({tr("自動堆疊"), tr("手動定位")});
-    mode.setCurrentIndex(initial.manual ? 1 : 0);
-    anchor.setObjectName("placementAnchor");
-    anchor.addItems({tr("左上"), tr("上中"), tr("右上"), tr("左中"), tr("中央"),
-        tr("右中"), tr("左下"), tr("下中"), tr("右下")});
-    anchor.setCurrentIndex(initial.anchor);
-    auto configure = [&dialog, &form](const QString &label, const QString &name, qreal value) {
-        auto *spin = new QDoubleSpinBox(&dialog);
-        spin->setObjectName(name);
-        spin->setRange(0, 1);
-        spin->setDecimals(6);
-        spin->setSingleStep(0.01);
-        spin->setValue(value);
-        form.addRow(label, spin);
-        return spin;
+    ui.placementMode->setCurrentIndex(initial.manual ? 1 : 0);
+    ui.placementAnchor->setCurrentIndex(initial.anchor);
+    ui.placementX->setValue(initial.x);
+    ui.placementY->setValue(initial.y);
+    ui.placementWidth->setValue(initial.width);
+    ui.placementHeight->setValue(initial.height);
+    ui.placementWrap->setChecked(initial.wrap);
+
+    QButtonGroup anchorGroup(&dialog);
+    anchorGroup.setExclusive(true);
+    QToolButton *anchorButtons[9] = {
+        ui.anchorBtn_0, ui.anchorBtn_1, ui.anchorBtn_2,
+        ui.anchorBtn_3, ui.anchorBtn_4, ui.anchorBtn_5,
+        ui.anchorBtn_6, ui.anchorBtn_7, ui.anchorBtn_8
     };
-    form.addRow(tr("定位模式"), &mode);
-    form.addRow(tr("錨點"), &anchor);
-    auto *x = configure(tr("水平位置"), "placementX", initial.x);
-    auto *y = configure(tr("垂直位置"), "placementY", initial.y);
-    auto *width = configure(tr("區域寬度（0 為自動）"), "placementWidth", initial.width);
-    auto *height = configure(tr("區域高度（0 為自動）"), "placementHeight", initial.height);
-    QCheckBox wrap(tr("自動換行"), &dialog);
-    wrap.setObjectName("placementWrap");
-    wrap.setChecked(initial.wrap);
-    form.addRow(&wrap);
-    QLabel status(&dialog);
-    status.setWordWrap(true);
-    form.addRow(&status);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    form.addRow(&buttons);
-    QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    for (int i = 0; i < 9; ++i) anchorGroup.addButton(anchorButtons[i], i);
+    if (auto *btn = anchorGroup.button(initial.anchor)) btn->setChecked(true);
+
+    ui.buttonBox->button(QDialogButtonBox::Ok)->setText(tr("確定"));
+    ui.buttonBox->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
+    QObject::connect(ui.buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(ui.buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    const auto setSpinInvalid = [](QDoubleSpinBox *spin, bool invalid) {
+        if (spin->property("invalid").toBool() == invalid) return;
+        spin->setProperty("invalid", invalid);
+        spin->style()->unpolish(spin);
+        spin->style()->polish(spin);
+    };
+
     const auto update = [&] {
-        const bool manual = mode.currentIndex() == 1;
-        anchor.setEnabled(manual);
-        x->setEnabled(manual);
-        y->setEnabled(manual);
-        const bool legal = width->value() == 0 || width->value() >= SubtitlePlacement::minimumWidth;
-        buttons.button(QDialogButtonBox::Ok)->setEnabled(legal);
-        status.setText(legal ? QString() : tr("固定寬度至少為影片寬度的 0.02。"));
+        const bool manual = ui.placementMode->currentIndex() == 1;
+        ui.placementAnchor->setEnabled(manual);
+        for (int i = 0; i < 9; ++i) anchorButtons[i]->setEnabled(manual);
+        ui.placementX->setEnabled(manual);
+        ui.placementY->setEnabled(manual);
+        const bool legal = ui.placementWidth->value() == 0 || ui.placementWidth->value() >= SubtitlePlacement::minimumWidth;
+        setSpinInvalid(ui.placementWidth, !legal);
+        ui.buttonBox->button(QDialogButtonBox::Ok)->setEnabled(legal);
+        ui.placementStatus->setText(legal ? QString() : tr("固定寬度至少為影片寬度的 0.02。"));
+        ui.placementStatus->setVisible(!legal);
+        ui.placementStatus->setStyleSheet(legal ? QString()
+            : QStringLiteral("background:#3E1919;border:1px solid #993333;color:#FCA5A5;padding:4px 8px;"));
         if (!legal) return;
         auto &p = edited.placement;
-        p = {manual, manual ? x->value() : SubtitlePlacement{}.x, manual ? y->value() : SubtitlePlacement{}.y,
-             manual ? static_cast<SubtitlePlacement::Anchor>(anchor.currentIndex()) : SubtitlePlacement::Bottom,
-             width->value(), height->value(), wrap.isChecked()};
+        p = {manual, manual ? ui.placementX->value() : SubtitlePlacement{}.x,
+             manual ? ui.placementY->value() : SubtitlePlacement{}.y,
+             manual ? static_cast<SubtitlePlacement::Anchor>(ui.placementAnchor->currentIndex()) : SubtitlePlacement::Bottom,
+             ui.placementWidth->value(), ui.placementHeight->value(), ui.placementWrap->isChecked()};
         if (p.manual) {
             const auto fit = measure(edited, reference);
             if (fit) {
                 const auto effective = atBox(p, *fit, reference);
-                if (std::abs(effective.x - p.x) > precision || std::abs(effective.y - p.y) > precision)
-                    status.setText(tr("字框會保持在影片內。儲存時採用可見位置。"));
+                if (std::abs(effective.x - p.x) > precision || std::abs(effective.y - p.y) > precision) {
+                    ui.placementStatus->setText(tr("字框會保持在影片內。儲存時採用可見位置。"));
+                    ui.placementStatus->setStyleSheet(QStringLiteral("background:#362B12;border:1px solid #85681C;color:#FDE047;padding:4px 8px;"));
+                    ui.placementStatus->setVisible(true);
+                }
             } else {
-                status.setText(tr("內容超出文字範圍，請調整區域或樣式。"));
-                buttons.button(QDialogButtonBox::Ok)->setEnabled(false);
+                ui.placementStatus->setText(tr("內容超出文字範圍，請調整區域或樣式。"));
+                ui.placementStatus->setStyleSheet(QStringLiteral("background:#3E1919;border:1px solid #993333;color:#FCA5A5;padding:4px 8px;"));
+                ui.placementStatus->setVisible(true);
+                ui.buttonBox->button(QDialogButtonBox::Ok)->setEnabled(false);
             }
         }
         draftCues.insert(edited.id, edited);
         redraw();
     };
     QObject liveUpdates;
-    for (auto *spin : {x, y, width, height}) QObject::connect(spin, &QDoubleSpinBox::valueChanged, &liveUpdates, update);
-    QObject::connect(&mode, &QComboBox::currentIndexChanged, &liveUpdates, update);
-    QObject::connect(&anchor, &QComboBox::currentIndexChanged, &liveUpdates, update);
-    QObject::connect(&wrap, &QCheckBox::toggled, &liveUpdates, update);
+    QObject::connect(&anchorGroup, &QButtonGroup::idClicked, &liveUpdates, [&](int id) {
+        if (ui.placementAnchor->currentIndex() != id) ui.placementAnchor->setCurrentIndex(id);
+    });
+    QObject::connect(ui.placementAnchor, &QComboBox::currentIndexChanged, &liveUpdates, [&](int index) {
+        if (auto *btn = anchorGroup.button(index)) {
+            const QSignalBlocker block(&anchorGroup);
+            btn->setChecked(true);
+        }
+        update();
+    });
+    QObject::connect(ui.resetAutoButton, &QPushButton::clicked, &liveUpdates, [&] {
+        ui.placementMode->setCurrentIndex(0);
+        ui.placementWidth->setValue(0);
+        ui.placementHeight->setValue(0);
+        ui.placementWrap->setChecked(true);
+        update();
+    });
+    for (auto *spin : {ui.placementX, ui.placementY, ui.placementWidth, ui.placementHeight})
+        QObject::connect(spin, &QDoubleSpinBox::valueChanged, &liveUpdates, update);
+    QObject::connect(ui.placementMode, &QComboBox::currentIndexChanged, &liveUpdates, update);
+    QObject::connect(ui.placementWrap, &QCheckBox::toggled, &liveUpdates, update);
     update();
     if (dialog.exec() == QDialog::Accepted) {
         const auto finalReference = preview.captionLayout().reference;
@@ -908,6 +1079,7 @@ void SubtitleEditor::State::updateGesture(const QMouseEvent &event)
     const auto pointer = event.position() - g.press;
     if (!g.moved && pointer.manhattanLength() < QApplication::startDragDistance()) return;
     g.moved = true;
+    preview.setDragActive(true);
     auto delta = SubtitleRenderer::toReference(event.position(), g.area, g.reference)
         - SubtitleRenderer::toReference(g.press, g.area, g.reference);
     QPointF guides(-1, -1);
@@ -960,6 +1132,7 @@ void SubtitleEditor::State::finishGesture(bool accepted)
     if (!gesture) return;
     auto finished = std::exchange(gesture, std::nullopt);
     clearDrafts();
+    preview.setDragActive(false);
     preview.setSnapGuides(QPointF(-1,-1));
     if (accepted && finished->moved && !finished->result.isEmpty()) {
         QVector<SubtitleItem> before;

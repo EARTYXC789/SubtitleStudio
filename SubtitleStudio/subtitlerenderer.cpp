@@ -296,12 +296,22 @@ void SubtitleRenderer::paintGuides(QPainter &painter, const SubtitleLayout &layo
     painter.save();
     enterReference(painter, layout, videoRect);
     for (const auto &box : layout.boxes) {
+        if (!box.caption.editable) {
+            QPen lockedPen(QColor(150, 150, 150, 180), 0);
+            lockedPen.setStyle(Qt::DotLine);
+            painter.setPen(lockedPen);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(box.rect);
+            continue;
+        }
+        // Keep the subtitle drag/selection outline in its original track color.
         QPen pen(box.caption.color, 0);
         if (selected.contains(box.caption.id)) {
             pen.setWidthF(2);
             pen.setStyle(Qt::DashLine);
         }
         painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
         painter.drawRect(box.rect);
     }
     painter.restore();

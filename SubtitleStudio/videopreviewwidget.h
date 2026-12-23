@@ -39,6 +39,8 @@ public:
     void setSubtitleStyle(const SubtitleStyle &value);
     void setEditingGuides(bool visible);
     void setSelectedCaptions(const QVector<quint64> &selected);
+    void setEmptyMessage(const QString &message);
+    void setDragActive(bool active);
     Hit hitCaption(const QPointF &position) const;
     QRectF captionRect(const SubtitleLayout::Box &box) const;
     void setSnapGuides(const QPointF &reference);
@@ -76,6 +78,8 @@ private:
     SubtitleStyle style;
     SubtitleLayout layout;
     bool editingGuides = true;
+    bool dragActive = false;
+    QString emptyMessage;
     QVector<quint64> selectedIds;
     QPointF snapGuides{-1,-1};
 };

@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ExportVideoDialog</class>
+ <widget class="QDialog" name="exportVideoDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>540</width>
+    <height>460</height>
+   </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>480</width>
+    <height>400</height>
+   </size>
+  </property>
+  <property name="windowTitle">
+   <string>輸出 MP4 影片</string>
+  </property>
+  <layout class="QVBoxLayout" name="rootLayout">
+   <property name="spacing">
+    <number>10</number>
+   </property>
+   <property name="leftMargin">
+    <number>14</number>
+   </property>
+   <property name="topMargin">
+    <number>12</number>
+   </property>
+   <property name="rightMargin">
+    <number>14</number>
+   </property>
+   <property name="bottomMargin">
+    <number>12</number>
+   </property>
+   <item>
+    <widget class="QFrame" name="summaryFrame">
+     <property name="frameShape">
+      <enum>QFrame::StyledPanel</enum>
+     </property>
+     <property name="card" stdset="0">
+      <string>panel</string>
+     </property>
+     <layout class="QVBoxLayout" name="summaryLayout">
+      <property name="spacing">
+       <number>4</number>
+      </property>
+      <property name="leftMargin">
+       <number>10</number>
+      </property>
+      <property name="topMargin">
+       <number>8</number>
+      </property>
+      <property name="rightMargin">
+       <number>10</number>
+      </property>
+      <property name="bottomMargin">
+       <number>8</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="summaryHeading">
+        <property name="text">
+         <string>輸出前來源與軌道核對摘要</string>
+        </property>
+        <property name="styleSheet">
+         <string>font-weight: 700;</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="sourceLabel">
+        <property name="text"><string>來源影片：—</string></property>
+        <property name="styleSheet"><string>color: #A4A4A4; font-size: 12px;</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="videoSpecLabel">
+        <property name="text"><string>影像規格：—</string></property>
+        <property name="styleSheet"><string>color: #A4A4A4; font-size: 12px;</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="fontSizeLabel">
+        <property name="text"><string>專案字幕字級：36（1080p 基準）</string></property>
+        <property name="styleSheet"><string>color: #A4A4A4; font-size: 12px;</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="trackSummaryLabel">
+        <property name="text"><string>輸出軌道：—</string></property>
+        <property name="styleSheet"><string>color: #86EFAC; font-size: 12px;</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="excludedTracksLabel">
+        <property name="text"><string/></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="badge" stdset="0"><string>warn</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="unknownDurationLabel">
+        <property name="text">
+         <string>來源影片流時長未知，輸出仍會完整解碼及核對影格數。</string>
+        </property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="badge" stdset="0"><string>warn</string></property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <layout class="QFormLayout" name="exportForm">
+     <property name="horizontalSpacing">
+      <number>10</number>
+     </property>
+     <property name="verticalSpacing">
+      <number>8</number>
+     </property>
+     <item row="0" column="0">
+      <widget class="QLabel" name="targetLabel">
+       <property name="text"><string>輸出檔案</string></property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <layout class="QHBoxLayout" name="targetRow">
+       <item>
+        <widget class="QLineEdit" name="targetEdit"/>
+       </item>
+       <item>
+        <widget class="QPushButton" name="browseButton">
+         <property name="text"><string>選擇輸出位置…</string></property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="1" column="1">
+      <widget class="QLabel" name="targetWarningLabel">
+       <property name="text"><string/></property>
+       <property name="wordWrap"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item row="2" column="0">
+      <widget class="QLabel" name="qualityLabel">
+       <property name="text"><string>畫質</string></property>
+      </widget>
+     </item>
+     <item row="2" column="1">
+      <widget class="QComboBox" name="qualityCombo"/>
+     </item>
+     <item row="3" column="0">
+      <widget class="QLabel" name="audioLabel">
+       <property name="text"><string>音訊流</string></property>
+      </widget>
+     </item>
+     <item row="3" column="1">
+      <widget class="QComboBox" name="audioCombo"/>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+    </spacer>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="footerLayout">
+     <item>
+      <widget class="QPushButton" name="configureFfmpegButton">
+       <property name="text"><string>設定 FFmpeg…</string></property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="footerSpacer">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QDialogButtonBox" name="buttonBox">
+       <property name="standardButtons">
+        <set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

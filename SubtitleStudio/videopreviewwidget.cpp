@@ -1,4 +1,5 @@
 #include "videopreviewwidget.h"
+#include "studiotheme.h"
 #include <cmath>
 #include <limits>
 #include <QMutex>
@@ -249,6 +250,20 @@ void VideoPreviewWidget::setSelectedCaptions(const QVector<quint64> &selected)
     if (editingGuides) update();
 }
 
+void VideoPreviewWidget::setEmptyMessage(const QString &message)
+{
+    if (emptyMessage == message) return;
+    emptyMessage = message;
+    if (image.isNull()) update();
+}
+
+void VideoPreviewWidget::setDragActive(bool active)
+{
+    if (dragActive == active) return;
+    dragActive = active;
+    if (editingGuides) update();
+}
+
 QRectF VideoPreviewWidget::videoRect() const
 {
     return SubtitleRenderer::fit(QRectF(rect()), displayAspect());
@@ -325,7 +340,14 @@ void VideoPreviewWidget::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.fillRect(rect(), Qt::black);
     const auto area = videoRect();
-    if (area.isEmpty()) return;
+    if (area.isEmpty()) {
+        if (!emptyMessage.isEmpty() && width() >= 180 && height() >= 80) {
+            painter.setRenderHint(QPainter::TextAntialiasing);
+            painter.setPen(QColor(StudioTheme::kTextMuted));
+            painter.drawText(rect().adjusted(24, 16, -24, -16), Qt::AlignCenter | Qt::TextWordWrap, emptyMessage);
+        }
+        return;
+    }
     painter.setClipRect(area);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(area, image);
@@ -339,22 +361,42 @@ void VideoPreviewWidget::paintEvent(QPaintEvent *)
         else SubtitleRenderer::paint(painter, layout, area);
         if (editingGuides) {
             SubtitleRenderer::paintGuides(painter, layout, area, selectedIds);
-            painter.setPen(palette().color(QPalette::Highlight));
-            if (snapGuides.x() >= 0) {
-                const qreal x = area.left() + snapGuides.x() * area.width() / layout.reference.width();
-                painter.drawLine(QLineF(x,area.top(),x,area.bottom()));
+            const QColor guideColor = StudioTheme::dragGuideColor();
+            if (dragActive && !layout.reference.isEmpty()) {
+                QColor safeTint = guideColor;
+                safeTint.setAlpha(95);
+                QPen safePen(safeTint, 1, Qt::DashLine);
+                painter.setPen(safePen);
+                painter.setBrush(Qt::NoBrush);
+                const qreal sx = area.width() * style.safeHorizontal;
+                const qreal sy = area.height() * style.safeVertical;
+                painter.drawRect(area.adjusted(sx, sy, -sx, -sy));
             }
-            if (snapGuides.y() >= 0) {
-                const qreal y = area.top() + snapGuides.y() * area.height() / layout.reference.height();
-                painter.drawLine(QLineF(area.left(),y,area.right(),y));
+            if (snapGuides.x() >= 0 || snapGuides.y() >= 0) {
+                QPen snapPen(guideColor, 1.5, Qt::DashLine);
+                painter.setPen(snapPen);
+                if (snapGuides.x() >= 0) {
+                    const qreal x = area.left() + snapGuides.x() * area.width() / layout.reference.width();
+                    painter.drawLine(QLineF(x, area.top(), x, area.bottom()));
+                }
+                if (snapGuides.y() >= 0) {
+                    const qreal y = area.top() + snapGuides.y() * area.height() / layout.reference.height();
+                    painter.drawLine(QLineF(area.left(), y, area.right(), y));
+                }
             }
-            painter.setBrush(palette().color(QPalette::Base));
             for (const auto &box : layout.boxes) {
                 if (!box.caption.editable || !selectedIds.contains(box.caption.id)) continue;
                 const auto screenBox = captionRect(box);
+                const QColor boxColor = box.caption.color.isValid() ? box.caption.color : QColor(Qt::white);
+                painter.setPen(QPen(boxColor, 1.5));
+                painter.setBrush(Qt::white);
                 for (int i = TopLeft; i <= RightEdge; ++i) {
                     const auto center = handleCenter(screenBox, static_cast<Handle>(i));
-                    painter.drawRect(QRectF(center - QPointF(3,3), QSizeF(6,6)));
+                    if (i == LeftEdge || i == RightEdge) {
+                        painter.drawRect(QRectF(center - QPointF(3, 6), QSizeF(6, 12)));
+                    } else {
+                        painter.drawRect(QRectF(center - QPointF(3.5, 3.5), QSizeF(7, 7)));
+                    }
                 }
             }
         }
