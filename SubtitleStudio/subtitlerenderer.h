@@ -1,7 +1,6 @@
 #pragma once
 
-#include <QColor>
-#include <QFont>
+#include "subtitlestyle.h"
 #include <QImage>
 #include <QPointF>
 #include <QRectF>
@@ -12,23 +11,6 @@
 
 class QPainter;
 class QTextLayout;
-
-struct SubtitleStyle {
-    QString family = QStringLiteral("Sans Serif");
-    int size = 36;
-    QFont::Weight weight = QFont::DemiBold;
-    QColor textColor = Qt::white;
-    QColor outlineColor = Qt::black;
-    qreal outlineWidth = 3;
-    Qt::Alignment horizontalAlignment = Qt::AlignHCenter;
-    qreal position = 0.5;
-    qreal lineSpacing = 4;
-    qreal trackSpacing = 12;
-    qreal horizontalPadding = 12;
-    qreal verticalPadding = 6;
-    qreal safeHorizontal = 0.05;
-    qreal safeVertical = 0.05;
-};
 
 struct RenderCaption {
     QString text;

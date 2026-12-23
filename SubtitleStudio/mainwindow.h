@@ -8,13 +8,16 @@
 #include "subtitlelookup.h"
 #include <QUndoStack>
 #include <functional>
+#include <memory>
 #include <QHash>
 #include <QSet>
 #include "projectfile.h"
 class VideoExporter;
+struct ExportVideoTrack;
 class QAction;
 class QMediaPlayer;
 class QTimer;
+class QThread;
 class TimelineWidget;
 class QLabel;
 class QComboBox;
@@ -44,6 +47,10 @@ private:
     qint64 restorePosition = -1;
     bool settingSource = false;
     bool resumeAfterRelink = false;
+    SubtitleStyle projectStyle;
+    void applySubtitleStyle(const SubtitleStyle &style);
+    void changeSubtitleStyle(const SubtitleStyle &style);
+    void editSubtitleSize();
     StudioProject projectData() const;
     bool saveProjectTo(const QString &path, QString &error);
     bool loadProjectFrom(const QString &path, QString &error);
@@ -112,6 +119,7 @@ private:
     void shiftDialog();
     bool shiftTimes(qint64 delta, bool selectedOnly, QString &error);
     void syncSelection();
+    void syncPreviewSelection();
     TimelineWidget *timeline = nullptr;
     QLabel *timingStatus = nullptr;
     qint64 pendingStart = -1;
@@ -141,6 +149,14 @@ private:
     mutable QSet<QString> exportProtectedPaths;
     bool modified = false;
     VideoExporter *exporter = nullptr;
+    VideoExporter *mediaProbe = nullptr;
+    QThread *mediaProbeThread = nullptr;
+    struct MediaInspection;
+    std::unique_ptr<MediaInspection> media;
+    ExportVideoTrack currentVideoTrack() const;
+    void resetMediaInspection();
+    void inspectMedia();
+    void configureFfmpeg();
     QAction *videoExportAction = nullptr;
     void exportVideo();
     Ui::MainWindow *ui;

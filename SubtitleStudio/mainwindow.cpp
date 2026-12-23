@@ -3,8 +3,9 @@
 #include <QJsonValue>
 #include <QDesktopServices>
 #include "videoexporter.h"
+#include <optional>
+#include <QThread>
 #include <QSettings>
-#include <QSpinBox>
 #include <QProgressDialog>
 #include <QMediaPlayer>
 #include <QMediaMetaData>
@@ -105,6 +106,26 @@ private:
     const QVector<SubtitleTrack> *tracks;
 };
 
+struct MainWindow::MediaInspection {
+    quint64 revision = 1;
+    quint64 attemptedRevision = 0;
+    bool running = false;
+    std::optional<ExportVideoTrack> track;
+    std::optional<ExportMediaInfo> info;
+    std::optional<SourceFileSnapshot> loadedSource;
+    QString requestPath;
+    QString error;
+};
+
+static SubtitleStyle newProjectStyle()
+{
+    SubtitleStyle style;
+    bool valid = false;
+    const int size = QSettings().value("subtitle/fontSize1080",style.size).toInt(&valid);
+    if (valid && size >= 12 && size <= 96) style.size = size;
+    return style;
+}
+
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow)
 {
     qApp->setStyle(QStringLiteral("Fusion"));
@@ -144,6 +165,35 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         "QSplitter::handle:hover { background:#60a5fa; }"
         "QToolTip { color:#edf1f7; background:#303a49; border:1px solid #46556a; }"));
     exporter = new VideoExporter(this);
+    media = std::make_unique<MediaInspection>();
+    mediaProbeThread = new QThread(this);
+    mediaProbe = new VideoExporter;
+    mediaProbe->moveToThread(mediaProbeThread);
+    connect(mediaProbeThread, &QThread::finished, mediaProbe, &QObject::deleteLater);
+    qRegisterMetaType<ExportMediaInfo>();
+    connect(mediaProbe, &VideoExporter::inspectionFinished, this,
+            [this](quint64 revision, const ExportMediaInfo &info, const QString &error) {
+        if (revision != media->attemptedRevision) return;
+        media->running = false;
+        if (revision == media->revision && videoReady() && media->requestPath == videoPath
+            && player->source() == QUrl::fromLocalFile(videoPath) && media->track
+            && currentVideoTrack() == *media->track) {
+            if (!info.source.isValid()) {
+                media->error = error;
+            } else if (media->loadedSource && *media->loadedSource != info.source) {
+                media->error = tr("來源檔案已變更，請重新連結影片後再輸出。");
+            } else {
+                media->loadedSource = info.source;
+                media->info = info;
+                preview->setDisplayAspect(info.displayAspect);
+                preview->setFrameClockOrigin(info.originUs, info.hasOrigin);
+            }
+        }
+        QTimer::singleShot(0, this, &MainWindow::inspectMedia);
+    }, Qt::QueuedConnection);
+    mediaProbeThread->start();
+    ui->fileMenu->addAction(tr("設定 FFmpeg／重新讀取影片資訊…"), this, &MainWindow::configureFfmpeg);
+    ui->subtitleMenu->addAction(tr("專案字幕字級…"), this, &MainWindow::editSubtitleSize);
     connect(exporter,&VideoExporter::finished,this,[this]{updatePlaybackUiState();});
     videoExportAction = ui->fileMenu->addAction(tr("輸出影片…"));
     videoExportAction->setObjectName("actionExportVideo");
@@ -235,6 +285,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
 MainWindow::~MainWindow() {
     qApp->removeEventFilter(this);
+    disconnect(mediaProbe,nullptr,this,nullptr);
+    mediaProbeThread->quit();
+    mediaProbeThread->wait();
     disconnect(preview,nullptr,this,nullptr);
     disconnect(player,nullptr,this,nullptr);
     player->setVideoSink(nullptr);
@@ -303,6 +356,7 @@ void MainWindow::refreshTable()
     activeRow = -1;
     previewDirty=true;lookup.rebuild(subtitles,tracks);
     if (timeline) { timeline->dataChanged(); QSet<int> rows; for(const auto &index:ui->subtitleTable->selectionModel()->selectedRows()) rows.insert(index.row()); timeline->setSelection(rows); }
+    syncPreviewSelection();
     syncPosition(player->position());
     updateState();
 }
@@ -381,6 +435,7 @@ void MainWindow::newFile()
 {
     if(!confirmChanges())return;
     pendingStart=-1;restorePosition=-1;previewRow=-1;
+    applySubtitleStyle(newProjectStyle());
     subtitles.clear();tracks={{1,QStringLiteral("S1")}};nextCueId=1;nextTrackId=2;
     currentPath.clear();projectName=tr("未命名");createdWith=QString::fromLatin1(StudioVersion::display);applyVideoSource(QString());
     history->clear();modified=false;refreshTracks();refreshTable();
@@ -492,16 +547,7 @@ void MainWindow::setupPlayer()
     while (auto *item = ui->videoLayout->takeAt(0)) delete item;
     ui->videoLayout->addWidget(preview, 1);
     player->setVideoSink(preview->videoSink());
-    QSettings preferences;
-    preview->setSubtitleSize(preferences.value("subtitle/fontSize1080",preview->subtitleStyle().size).toInt());
-    connect(ui->subtitleTable, &QTableWidget::itemSelectionChanged, this, [this] {
-        QVector<quint64> selection;
-        for (const auto &index : ui->subtitleTable->selectionModel()->selectedRows()) {
-            if (auto *item = ui->subtitleTable->item(index.row(), 0))
-                selection.append(item->data(Qt::UserRole).toULongLong());
-        }
-        preview->setSelectedCaptions(selection);
-    });
+    applySubtitleStyle(newProjectStyle());
     auto *volume = new QSlider(Qt::Horizontal, this);
     volume->setObjectName("volumeSlider");
     volume->setRange(0, 100); volume->setValue(70); volume->setMaximumWidth(100);
@@ -587,7 +633,11 @@ void MainWindow::setupPlayer()
         ui->mediaState->setText(tr("播放失敗：%1").arg(player->errorString()));
     });
 #endif
-    connect(player, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
+    const auto queueInspection = [this] { QTimer::singleShot(0, this, &MainWindow::inspectMedia); };
+    connect(player, &QMediaPlayer::tracksChanged, this, queueInspection);
+    connect(player, &QMediaPlayer::activeTracksChanged, this, queueInspection);
+    connect(player, &QMediaPlayer::mediaStatusChanged, this, [this, queueInspection](QMediaPlayer::MediaStatus status) {
+        queueInspection();
         if (status == QMediaPlayer::InvalidMedia || status == QMediaPlayer::NoMedia) preview->clearFrame();
         if (status == QMediaPlayer::LoadingMedia || status == QMediaPlayer::InvalidMedia || status == QMediaPlayer::NoMedia) { clickTimer->stop(); pendingRow=-1; }
         if (status == QMediaPlayer::LoadingMedia) ui->mediaState->setText(tr("載入中…"));
@@ -610,7 +660,8 @@ void MainWindow::setupPlayer()
         syncPosition(player->position());
     });
     connect(player, &QMediaPlayer::seekableChanged, this, [this] { updatePlaybackUiState(); restorePlaybackPosition(); });
-    connect(player, &QMediaPlayer::hasVideoChanged, this, [this] {
+    connect(player, &QMediaPlayer::hasVideoChanged, this, [this, queueInspection] {
+        queueInspection();
         updatePlaybackUiState();
         restorePlaybackPosition();
     });
@@ -893,9 +944,19 @@ void MainWindow::syncSelection()
     QSet<int> rows;
     for (const auto &index : ui->subtitleTable->selectionModel()->selectedRows()) rows.insert(index.row());
     timeline->setSelection(rows);
+    syncPreviewSelection();
     const int row=ui->subtitleTable->currentRow();
     if(trackSelector && row>=0 && row<subtitles.size())trackSelector->setCurrentIndex(subtitleTrackIndex(tracks,subtitles[row].trackId));
     if(history)updateState();
+}
+void MainWindow::syncPreviewSelection()
+{
+    QVector<quint64> selection;
+    for (const auto &index : ui->subtitleTable->selectionModel()->selectedRows()) {
+        if (auto *item = ui->subtitleTable->item(index.row(), 0))
+            selection.append(item->data(Qt::UserRole).toULongLong());
+    }
+    preview->setSelectedCaptions(selection);
 }
 void MainWindow::markStart()
 {
@@ -1115,7 +1176,7 @@ bool MainWindow::renameTrack(quint64 id,const QString &name) {
 }
 
 StudioProject MainWindow::projectData() const {
-    StudioProject p;p.appVersion=createdWith;p.name=projectName;p.videoPath=videoPath;p.tracks=tracks;p.cues=subtitles;
+    StudioProject p;p.appVersion=createdWith;p.name=projectName;p.videoPath=videoPath;p.tracks=tracks;p.cues=subtitles;p.subtitleStyle=projectStyle;
     p.nextCueId=nextCueId;p.nextTrackId=nextTrackId;p.selectedTrack=trackSelector->currentData().toULongLong();
     p.position=restorePosition>=0?restorePosition:player->position();p.zoom=timeline->zoomValue();
     p.snapping=timeline->snappingEnabled();p.autoFollow=timeline->autoFollowEnabled();return p;
@@ -1140,6 +1201,7 @@ bool MainWindow::loadProjectFrom(const QString &path,QString &error) {
     for(const auto &track:tracks)if(!subtitleTrackNameValid(tracks,track.name,track.id))legacyNames=true;
     findChild<QCheckBox*>("snapping")->setChecked(p.snapping);
     findChild<QCheckBox*>("autoFollow")->setChecked(p.autoFollow);
+    applySubtitleStyle(p.subtitleStyle);
     applyVideoSource(p.videoPath,p.position);
     timeline->setZoom(p.zoom);
     history->clear();history->setClean();modified=false;refreshTable();
@@ -1176,6 +1238,8 @@ bool MainWindow::exportSrtTo(const QString &path,QString &error) const {
 
 void MainWindow::applyVideoSource(const QString &path,qint64 position,bool resume) {
     settingSource=true;
+    media->loadedSource.reset();
+    resetMediaInspection();
     player->setVideoSink(nullptr);
     preview->replaceSink();
     resumeAfterRelink=resume;
@@ -1191,6 +1255,7 @@ void MainWindow::applyVideoSource(const QString &path,qint64 position,bool resum
     updatePlaybackUiState();
     if(!path.isEmpty() && !QFileInfo::exists(path))ui->mediaState->setText(tr("影片不存在，請重新連結：%1").arg(QFileInfo(path).fileName()));
     restorePlaybackPosition();syncPosition(player->position());
+    QTimer::singleShot(0, this, &MainWindow::inspectMedia);
 }
 
 void MainWindow::relinkVideo(const QString &path) {
@@ -1409,81 +1474,184 @@ void MainWindow::showTimelineMenu(const QPoint &global,int row,qint64 time,quint
     if(row>=0)menu.addAction(findChild<QAction*>("actionSplitCue"));
     menu.exec(global);
 }
-void MainWindow::exportVideo() {
-    if(!videoReady() || exporter->busy())return;
-    QDialog dialog(this);dialog.setWindowTitle(tr("輸出 MP4 影片"));QFormLayout layout(&dialog);
-    QLineEdit target(QFileInfo(videoPath).absolutePath()+"/"+QFileInfo(videoPath).completeBaseName()+"-subtitled.mp4");
-    QPushButton browse(tr("選擇輸出位置…"));layout.addRow(tr("輸出檔案"),&target);layout.addRow(&browse);
-    connect(&browse,&QPushButton::clicked,&dialog,[&]{auto path=QFileDialog::getSaveFileName(&dialog,tr("輸出影片"),target.text(),"MP4 (*.mp4)");if(!path.isEmpty())target.setText(path);});
-    QSettings preferences;QLineEdit executable(preferences.value("export/ffmpeg").toString());executable.setPlaceholderText(tr("留空使用 PATH"));
-    QPushButton choose(tr("選擇 FFmpeg 執行檔…"));layout.addRow(tr("FFmpeg"),&executable);layout.addRow(&choose);
-    connect(&choose,&QPushButton::clicked,&dialog,[&]{auto path=QFileDialog::getOpenFileName(&dialog,tr("FFmpeg 執行檔"));if(!path.isEmpty())executable.setText(path);});
-    QLabel help(tr("安裝含 libx264、AAC 的 FFmpeg，加入 PATH 或指定位置。說明：doc/guide/README.md"));help.setWordWrap(true);layout.addRow(&help);
-    QComboBox quality;quality.addItem(tr("高畫質"),exportQualityCrfs[0]);quality.addItem(tr("標準畫質"),exportQualityCrfs[1]);quality.addItem(tr("較小檔案"),exportQualityCrfs[2]);quality.setCurrentIndex(1);layout.addRow(tr("畫質"),&quality);
-    const int previousSize = preview->subtitleStyle().size;
-    QSpinBox font;
-    font.setRange(12,96);
-    font.setValue(previousSize);
-    layout.addRow(tr("字幕字級（1080p 基準）"),&font);
-    connect(&font, &QSpinBox::valueChanged, preview, &VideoPreviewWidget::setSubtitleSize);
-    QComboBox audioChoice;audioChoice.addItem(tr("自動選擇第一條有效音訊"),-1);
-    layout.addRow(tr("音訊流"),&audioChoice);
-    QPushButton readAudio(tr("讀取音軌"));layout.addRow(&readAudio);
-    QLabel probeStatus(tr("讀取來源資訊後才能輸出"));probeStatus.setWordWrap(true);layout.addRow(&probeStatus);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);buttons.button(QDialogButtonBox::Ok)->setText(tr("開始輸出"));layout.addRow(&buttons);
-    connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    buttons.button(QDialogButtonBox::Ok)->setEnabled(false);
-    const auto videoTracks = player->videoTracks();
-    const int activeVideoTrack = player->activeVideoTrack();
-    const ExportVideoTrack previewTrack{activeVideoTrack, int(videoTracks.size()),
-        videoTracks.value(activeVideoTrack).value(QMediaMetaData::Resolution).toSize()};
-    SourceFileSnapshot inspectedSource;
-    connect(exporter,&VideoExporter::finished,&dialog,[&](bool ok,const QString &message){
-        readAudio.setEnabled(true);if(!ok)probeStatus.setText(message);
+void MainWindow::applySubtitleStyle(const SubtitleStyle &style)
+{
+    projectStyle = style;
+    preview->setSubtitleStyle(projectStyle);
+}
+
+void MainWindow::changeSubtitleStyle(const SubtitleStyle &style)
+{
+    if (style == projectStyle) return;
+    const auto previous = projectStyle;
+    history->push(new EditCommand(tr("調整專案字幕樣式"),
+        [this, style] { applySubtitleStyle(style); },
+        [this, previous] { applySubtitleStyle(previous); }));
+}
+
+void MainWindow::editSubtitleSize()
+{
+    bool accepted = false;
+    auto style = projectStyle;
+    style.size = QInputDialog::getInt(this, tr("專案字幕字級"), tr("字級（1080p 基準）"),
+                                     style.size, 12, 96, 1, &accepted);
+    if (accepted) changeSubtitleStyle(style);
+}
+
+ExportVideoTrack MainWindow::currentVideoTrack() const
+{
+    const auto tracks = player->videoTracks();
+    const int active = player->activeVideoTrack();
+    return {active, int(tracks.size()), tracks.value(active).value(QMediaMetaData::Resolution).toSize()};
+}
+
+void MainWindow::resetMediaInspection()
+{
+    ++media->revision;
+    media->track.reset();
+    media->info.reset();
+    media->error.clear();
+    if (media->running) {
+        QMetaObject::invokeMethod(mediaProbe, [probe=mediaProbe] { probe->cancel(); }, Qt::QueuedConnection);
+    }
+    preview->setDisplayAspect(0);
+    preview->setFrameClockOrigin(0, false);
+}
+
+void MainWindow::inspectMedia()
+{
+    if (!videoReady() || videoPath.isEmpty() || player->source() != QUrl::fromLocalFile(videoPath)) return;
+    const auto track = currentVideoTrack();
+    if (media->track && !(track == *media->track)) resetMediaInspection();
+    media->track = track;
+    if (media->running || media->attemptedRevision == media->revision) return;
+    media->requestPath = videoPath;
+    media->attemptedRevision = media->revision;
+    media->running = true;
+    QMetaObject::invokeMethod(mediaProbe, [probe=mediaProbe, path=videoPath,
+                              executable=QSettings().value("export/ffmpeg").toString(),
+                              track, revision=media->revision] {
+        probe->inspect(path, executable, track, revision);
+    }, Qt::QueuedConnection);
+}
+
+void MainWindow::configureFfmpeg()
+{
+    QSettings preferences;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("設定 FFmpeg"));
+    QFormLayout layout(&dialog);
+    QLineEdit executable(preferences.value("export/ffmpeg").toString());
+    executable.setPlaceholderText(tr("留空使用 PATH"));
+    QPushButton choose(tr("瀏覽…"));
+    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout.addRow(tr("FFmpeg 執行檔"), &executable);
+    layout.addRow(&choose);
+    layout.addRow(&buttons);
+    connect(&choose, &QPushButton::clicked, &dialog, [&] {
+        const auto path = QFileDialog::getOpenFileName(&dialog, tr("選擇 FFmpeg 執行檔"));
+        if (!path.isEmpty()) executable.setText(path);
     });
-    connect(exporter,&VideoExporter::mediaReady,&dialog,[&](const ExportMediaInfo &info){
-        audioChoice.clear();audioChoice.addItem(tr("自動選擇第一條有效音訊"),-1);
-        audioChoice.addItem(tr("無音訊／靜音"),-2);
-        for(const auto &track:info.audioDetails)
-            audioChoice.addItem(tr("串流 #%1 · %2 · %3").arg(track.index).arg(track.language,track.title),track.index);
-        inspectedSource=info.source;
-        preview->setDisplayAspect(info.displayAspect);
-        preview->setFrameClockOrigin(info.originUs, info.hasOrigin);
-        probeStatus.setText(info.audioDetails.isEmpty()?tr("來源沒有有效音訊，可輸出靜音影片"):tr("音軌來源：ffprobe；使用實際 stream index"));
-        if (!info.hasVideoDuration) probeStatus.setText(probeStatus.text()+tr("；來源影片流時長未知"));
-        buttons.button(QDialogButtonBox::Ok)->setEnabled(true);
-    });
-    const auto inspectAudio=[&]{
-        if(exporter->busy()){probeStatus.setText(tr("等待上一個探測結束後請重新讀取"));return;}
-        buttons.button(QDialogButtonBox::Ok)->setEnabled(false);readAudio.setEnabled(false);
-        probeStatus.setText(tr("正在讀取來源資訊…"));exporter->inspect(videoPath,executable.text().trimmed(),previewTrack);
-    };
-    connect(&readAudio,&QPushButton::clicked,&dialog,inspectAudio);
-    connect(&executable,&QLineEdit::textChanged,&dialog,[&]{buttons.button(QDialogButtonBox::Ok)->setEnabled(false);if(exporter->busy())exporter->cancel();probeStatus.setText(tr("FFmpeg 位置已變更，請重新讀取音軌"));});
-    QTimer::singleShot(0,&dialog,inspectAudio);
-    preview->setEditingGuides(false);
-    const bool accepted = dialog.exec() == QDialog::Accepted;
-    preview->setEditingGuides(previewGuides->isChecked());
-    if (!accepted) {
-        preview->setSubtitleSize(previousSize);
-        if (exporter->busy()) exporter->cancel();
+    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const auto path = executable.text().trimmed();
+    if (!path.isEmpty() && VideoExporter::resolveExecutable(path).isEmpty()) {
+        QMessageBox::warning(this,tr("無法讀取 FFmpeg"),tr("請指定有效的 FFmpeg 執行檔。"));
         return;
     }
-    if (!inspectedSource.isValid() || VideoExporter::sourceSnapshot(videoPath) != inspectedSource) {
-        QMessageBox::warning(this,tr("來源已變更"),tr("請重新開啟輸出設定並讀取音軌"));return;
+    preferences.setValue("export/ffmpeg",path);
+    resetMediaInspection();
+    inspectMedia();
+}
+
+void MainWindow::exportVideo()
+{
+    if (!videoReady() || exporter->busy()) return;
+    if (!media->info || !media->track || !(currentVideoTrack() == *media->track)) {
+        const auto reason = media->error.isEmpty() ? tr("來源資訊尚未讀取完成。") : media->error;
+        QMessageBox::warning(this, tr("無法輸出"),
+            reason + tr("\n請確認 FFmpeg／ffprobe，必要時使用「設定 FFmpeg／重新讀取影片資訊」。"));
+        return;
     }
-    preferences.setValue("export/ffmpeg",executable.text().trimmed());
-    preferences.setValue("subtitle/fontSize1080",preview->subtitleStyle().size);
-    ExportSettings s;s.source=videoPath;s.target=VideoExporter::normalizedTarget(target.text());s.protectedPaths=exportProtectedPaths.values();s.protectedPaths<<currentPath;s.executable=executable.text().trimmed();s.crf=quality.currentData().toInt();s.style=preview->subtitleStyle();s.previewTrack=previewTrack;s.confirmedSource=inspectedSource;s.selectedAudioStream=audioChoice.currentData().toInt();s.duration=player->duration();
-    // Exporter obtains dimensions and duration from ffprobe; preview readiness is only a UI guard.
-    {auto check=s;check.overwrite=true;const auto error=VideoExporter::targetError(check);if(!error.isEmpty()){QMessageBox::warning(this,tr("無法輸出"),error);return;}}
-    if(QFileInfo::exists(s.target)){if(QMessageBox::question(this,tr("覆寫確認"),tr("確認取代既有目標檔案？"))!=QMessageBox::Yes)return;s.overwrite=true;}
+
+    ExportSettings s;
+    s.source = videoPath;
+    s.executable = QSettings().value("export/ffmpeg").toString();
+    s.confirmedMedia = *media->info;
+    s.previewTrack = *media->track;
+    s.style = projectStyle;
+    s.duration = player->duration();
+    s.protectedPaths = exportProtectedPaths.values();
+    s.protectedPaths << currentPath;
+    const auto revision = media->revision;
+    const auto cues = subtitles;
+    const auto exportTracks = tracks;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("輸出 MP4 影片"));
+    QFormLayout layout(&dialog);
+    QLineEdit target(QFileInfo(s.source).absolutePath()+"/"+QFileInfo(s.source).completeBaseName()+"-subtitled.mp4");
+    QPushButton browse(tr("選擇輸出位置…"));
+    layout.addRow(tr("輸出檔案"), &target);
+    layout.addRow(&browse);
+    connect(&browse,&QPushButton::clicked,&dialog,[&]{
+        const auto path=QFileDialog::getSaveFileName(&dialog,tr("輸出影片"),target.text(),"MP4 (*.mp4)");
+        if(!path.isEmpty()) target.setText(path);
+    });
+    QComboBox quality;
+    quality.addItem(tr("高畫質"),exportQualityCrfs[0]);
+    quality.addItem(tr("標準畫質"),exportQualityCrfs[1]);
+    quality.addItem(tr("較小檔案"),exportQualityCrfs[2]);
+    quality.setCurrentIndex(1);
+    layout.addRow(tr("畫質"),&quality);
+    QLabel font(tr("%1（1080p 基準）").arg(s.style.size));
+    layout.addRow(tr("專案字幕字級"), &font);
+    QComboBox audioChoice;
+    audioChoice.addItem(tr("自動選擇第一條有效音訊"),-1);
+    audioChoice.addItem(tr("無音訊／靜音"),-2);
+    for (const auto &track : s.confirmedMedia.audioDetails)
+        audioChoice.addItem(tr("串流 #%1 · %2 · %3").arg(track.index).arg(track.language,track.title),track.index);
+    layout.addRow(tr("音訊流"), &audioChoice);
+    QLabel unknownDuration(tr("來源影片流時長未知，輸出仍會完整解碼及核對影格數。"));
+    unknownDuration.setWordWrap(true);
+    if (!s.confirmedMedia.hasVideoDuration) layout.addRow(&unknownDuration);
+    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons.button(QDialogButtonBox::Ok)->setText(tr("開始輸出"));
+    layout.addRow(&buttons);
+    connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return;
+    if (revision != media->revision || !videoReady() || !(currentVideoTrack() == s.previewTrack)) {
+        QMessageBox::warning(this,tr("來源已變更"),tr("請等待目前影片資訊讀取完成後再輸出。"));
+        return;
+    }
+    s.target = VideoExporter::normalizedTarget(target.text());
+    s.crf = quality.currentData().toInt();
+    s.selectedAudioStream = audioChoice.currentData().toInt();
+    auto check = s;
+    check.overwrite = true;
+    const auto error = VideoExporter::targetError(check);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this,tr("無法輸出"),error);
+        return;
+    }
+    if (QFileInfo::exists(s.target)) {
+        if (QMessageBox::question(this,tr("覆寫確認"),tr("確認取代既有目標檔案？")) != QMessageBox::Yes) return;
+        s.overwrite = true;
+    }
+    if (revision != media->revision || !videoReady() || !(currentVideoTrack() == s.previewTrack)) {
+        QMessageBox::warning(this,tr("來源已變更"),tr("請重新開啟輸出設定。"));
+        return;
+    }
+
     auto *progress=new QProgressDialog(tr("檢查 FFmpeg 並輸出影片…"),tr("取消輸出"),0,100,this);
     progress->setWindowModality(Qt::WindowModal);progress->setAutoClose(false);progress->setAutoReset(false);progress->show();
     connect(progress,&QProgressDialog::canceled,exporter,&VideoExporter::cancel);
     connect(exporter,&VideoExporter::progress,progress,&QProgressDialog::setValue);
     connect(exporter,&VideoExporter::statusChanged,progress,&QProgressDialog::setLabelText);
     connect(exporter,&VideoExporter::finished,progress,[this,progress,path=s.target](bool ok,const QString &message){
+        disconnect(exporter,nullptr,progress,nullptr);
         progress->close();progress->deleteLater();updatePlaybackUiState();
         if(!ok){QMessageBox::warning(this,tr("影片輸出"),message);return;}
         QMessageBox result(QMessageBox::Information,tr("影片輸出"),message,QMessageBox::Ok,this);
@@ -1493,5 +1661,5 @@ void MainWindow::exportVideo() {
         if(result.clickedButton()==open)QDesktopServices::openUrl(QUrl::fromLocalFile(path));
         if(result.clickedButton()==folder)QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
     });
-    videoExportAction->setEnabled(false);exporter->start(s,subtitles,tracks);
+    videoExportAction->setEnabled(false);exporter->start(s,cues,exportTracks);
 }

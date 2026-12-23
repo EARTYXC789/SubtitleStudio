@@ -19,14 +19,34 @@ int main(int argc,char **argv){
  p.tracks={{7,QString::fromUtf8("字幕")},{2,"S2"}};p.selectedTrack=7;p.nextTrackId=8;
  p.videoPath=dir.filePath("missing video.mp4");p.position=1234;p.zoom=200;p.snapping=false;
  p.cues={{1,123,9876,QString::fromUtf8("你好\nworld"),2,42}};p.nextCueId=43;
+ p.subtitleStyle.family="Example Sans";p.subtitleStyle.size=72;p.subtitleStyle.weight=QFont::Bold;
+ p.subtitleStyle.textColor=QColor(15,25,35,220);p.subtitleStyle.outlineColor=QColor(6,16,26,190);
+ p.subtitleStyle.horizontalAlignment=Qt::AlignRight;p.subtitleStyle.outlineWidth=5.5;p.subtitleStyle.position=0.7;
+ p.subtitleStyle.lineSpacing=8;p.subtitleStyle.trackSpacing=21;p.subtitleStyle.horizontalPadding=19;
+ p.subtitleStyle.verticalPadding=9;p.subtitleStyle.safeHorizontal=0.07;p.subtitleStyle.safeVertical=0.09;
  check(ProjectFile::save(path,p,error)&&ProjectFile::load(path,out,error),"multitrack round trip");
+ check(out.subtitleStyle==p.subtitleStyle,"complete project style round trip");
  check(out.cues[0].id==42&&out.cues[0].trackId==2&&out.cues[0].text==p.cues[0].text&&out.cues[0].startMs==123&&out.cues[0].endMs==9876,"cue round trip");
  check(out.tracks[0].id==7&&out.tracks[1].id==2&&out.videoPath==p.videoPath&&out.position==1234&&!out.snapping,"metadata and missing video preserved");
  QDir().mkpath(dir.filePath("nested"));QString moved=dir.filePath("nested/moved.ssp");
  check(ProjectFile::save(moved,p,error)&&ProjectFile::load(moved,out,error)&&QDir::cleanPath(out.videoPath)==p.videoPath,"save as rebases path");
  auto original=QJsonDocument::fromJson(ProjectFile::encode(p,path)).object();
+ auto legacy=original;legacy.remove("subtitleStyle");
+ check(ProjectFile::decode(QJsonDocument(legacy).toJson(),path,out,error)
+       && out.subtitleStyle==SubtitleStyle{} && out.cues[0].id==42,"legacy uses stable defaults");
+ check(ProjectFile::decode(QJsonDocument(original).toJson(),path,out,error),"restore styled fixture");
  for(const QString &key:original.keys()) {
+   if(key=="subtitleStyle") continue;
    auto o=original;o.remove(key);check(!ProjectFile::decode(QJsonDocument(o).toJson(),path,out,error)&&out.cues[0].id==42,"missing field transactional rejection");
+ }
+ const QJsonObject invalidStyle{{"family",""},{"size",97},{"weight",1.5},{"textColor","#ZZ443322"},
+     {"outlineColor",false},{"outlineWidth",-1},{"horizontalAlignment",3},{"position",2},
+     {"lineSpacing","NaN"},{"trackSpacing",200},{"horizontalPadding",-1},{"verticalPadding",200},
+     {"safeHorizontal",0.5},{"safeVertical","Infinity"}};
+ for(auto it=invalidStyle.begin();it!=invalidStyle.end();++it) {
+   auto o=original;auto style=o["subtitleStyle"].toObject();style[it.key()]=it.value();o["subtitleStyle"]=style;
+   check(!ProjectFile::decode(QJsonDocument(o).toJson(),path,out,error)
+         && out.subtitleStyle==p.subtitleStyle && out.cues[0].id==42,"invalid style rejected transactionally");
  }
  for(const QString &key:original.keys()) {
    auto o=original;o[key]=QJsonValue::Null;

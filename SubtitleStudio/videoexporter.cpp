@@ -118,22 +118,31 @@ bool readTime(const QJsonObject &object, const char *secondsKey, const char *tic
 int videoStreamFor(const QJsonArray &streams, const ExportVideoTrack &track)
 {
     QVector<int> candidates, sizeMatches;
+    int allVideoStreams = 0, allSizeMatches = 0;
     for (const auto &value : streams) {
         const auto stream = value.toObject();
         const int index = stream["index"].toInt(-1);
         const QSize size(stream["width"].toInt(), stream["height"].toInt());
-        if (index < 0 || stream["codec_type"] != "video" || size.isEmpty()
-            || size.width() > 32768 || size.height() > 32768
+        if (index < 0 || stream["codec_type"] != "video") continue;
+        ++allVideoStreams;
+        if (track.codedSize == size && !size.isEmpty()) ++allSizeMatches;
+        if (size.isEmpty() || size.width() > 32768 || size.height() > 32768
             || stream["disposition"].toObject()["attached_pic"].toInt() != 0) continue;
         candidates.append(index);
         if (track.codedSize == size) sizeMatches.append(index);
     }
-    if (candidates.size() <= 1 || track.ordinal < 0) return candidates.value(0, -1);
-    if (track.count == candidates.size() && track.ordinal < candidates.size()) {
-        const auto ordinalMatch = candidates[track.ordinal];
-        if (track.codedSize.isEmpty() || sizeMatches.contains(ordinalMatch)) return ordinalMatch;
+    if (candidates.size() == 1) {
+        if (track.count == 0 || (allVideoStreams == 1 && track.count == 1))
+            return candidates.first();
+        return allSizeMatches == 1 && sizeMatches.size() == 1 ? candidates.first() : -1;
     }
-    return sizeMatches.size() == 1 ? sizeMatches.first() : -1;
+    // With multiple streams, ordinal alone cannot identify which tracks Qt
+    // omitted. Require a unique coded-size match if the order is ambiguous.
+    if (allSizeMatches != 1 || sizeMatches.size() != 1) return -1;
+    const int identified = sizeMatches.first();
+    if (track.ordinal >= 0 && track.count == candidates.size() && track.ordinal < candidates.size()
+        && candidates[track.ordinal] != identified) return -1;
+    return identified;
 }
 
 double probeRatio(const QJsonValue &value)
@@ -171,10 +180,15 @@ bool VideoExporter::parseProbe(const QByteArray &bytes, ExportMediaInfo &output,
         double aspect = probeRatio(stream["display_aspect_ratio"]);
         if (aspect <= 0) aspect = double(width) * (sar > 0 ? sar : 1) / height;
         double rotation=stream["tags"].toObject()["rotate"].toString().toDouble();
-        for(const auto &side:stream["side_data_list"].toArray())if(side.toObject().contains("rotation"))rotation=side.toObject()["rotation"].toDouble();
+        for (const auto &entry : stream["side_data_list"].toArray()) {
+            const auto side = entry.toObject();
+            if (side.contains("rotation")) rotation = side["rotation"].toDouble();
+            if (side["displaymatrix"].isString()) info.displayMatrix = side["displaymatrix"].toString();
+        }
         if(!std::isfinite(rotation) || std::abs(rotation)>360000){error="無效旋轉資訊";return false;}
         const int angle=(qRound(rotation)%360+360)%360;
-        if(angle%90!=0){error="暫不支援非直角旋轉影片";return false;}
+        if(angle%90!=0 || std::abs(rotation - qRound(rotation)) > 0.01){error="暫不支援非直角旋轉影片";return false;}
+        info.rotation = angle;
         if(angle==90 || angle==270){std::swap(width,height);aspect=1/aspect;}
         if(!std::isfinite(aspect) || aspect < 1.0 / 32768 || aspect > 32768){error="無效影片長寬比";return false;}
         info.resolution={width+(width%2),height+(height%2)};info.displayAspect=aspect;info.videoStream=index;
@@ -225,6 +239,9 @@ int VideoExporter::progressValue(const QByteArray &line,qint64 duration) {
     return ok?int(qBound(0.0,double(us)/double(duration)/10.0,99.0)):-1;
 }
 VideoExporter::VideoExporter(QObject *parent):QObject(parent) {
+    // Keep the member process in the same thread if this instance is used for
+    // background metadata inspection.
+    process.setParent(this);
     watchdog=new QTimer(this);watchdog->setSingleShot(true);
     connect(watchdog,&QTimer::timeout,this,[this]{diagnostics="外部工具無回應或長時間沒有時間戳進展，已中止";process.kill();});
     connect(&process,&QProcess::readyReadStandardError,this,[this]{diagnostics+=process.readAllStandardError();diagnostics=diagnostics.right(16384);});
@@ -263,7 +280,15 @@ void VideoExporter::processFinished(int code,QProcess::ExitStatus exitStatus) {
         ExportMediaInfo media;QString error;
         if(!parseProbe(capabilities,media,error,settings.previewTrack)){complete(false,error);return;}
         media.source = probedSource;
-        if(inspectionOnly){const auto serial=jobSerial;complete(true,"來源資訊已讀取");if(jobSerial==serial && !active)emit mediaReady(media);return;}
+        if (inspectionOnly) {
+            sourceMedia = media;
+            complete(true, {});
+            return;
+        }
+        if (!media.matchesSourceVideo(settings.confirmedMedia)) {
+            complete(false, "影片流、音軌或時間基準已變更，請重新讀取來源資訊後再輸出");
+            return;
+        }
         sourceMedia = media;
         settings.resolution = media.resolution;
         settings.displayAspect = media.displayAspect;
@@ -446,7 +471,7 @@ void VideoExporter::start(const ExportSettings &s,const QVector<SubtitleItem> &c
     probeExecutable=resolveProbe(settings.executable);
     if(probeExecutable.isEmpty()){complete(false,"找不到 ffprobe，請安裝與 FFmpeg 相同套件並加入 PATH 或放在同一資料夾");return;}
     probedSource = sourceSnapshot(settings.source);
-    if (!probedSource.isValid() || probedSource != s.confirmedSource) {
+    if (!probedSource.isValid() || probedSource != s.confirmedMedia.source) {
         complete(false,"來源影片已變更，請重新探測及確認音軌");
         return;
     }
@@ -497,7 +522,9 @@ void VideoExporter::complete(bool ok,const QString &message){
     cueSnapshot.clear();trackSnapshot.clear();active=false;
     QString finalMessage=message;
     if(temp && !temp->remove())finalMessage+="\n暫存檔清理失敗，請檢查："+temp->path();
-    temp.reset();emit finished(ok,finalMessage);
+    temp.reset();
+    if (inspectionOnly) emit inspectionFinished(inspectionRevision, ok ? sourceMedia : ExportMediaInfo{}, finalMessage);
+    else emit finished(ok,finalMessage);
 }
 
 VideoExporter::~VideoExporter(){
@@ -509,7 +536,8 @@ VideoExporter::~VideoExporter(){
 }
 
 QString VideoExporter::resolveProbe(const QString &executable) {
-    const auto program=resolveExecutable(executable);if(program.isEmpty())return {};
+    const auto program=resolveExecutable(executable);
+    if (program.isEmpty()) return QStandardPaths::findExecutable("ffprobe");
     const auto sibling=QDir(QFileInfo(program).absolutePath()).filePath(
 #ifdef Q_OS_WIN
         "ffprobe.exe"
@@ -520,19 +548,31 @@ QString VideoExporter::resolveProbe(const QString &executable) {
     const auto resolved=resolveExecutable(sibling);
     return resolved.isEmpty()?QStandardPaths::findExecutable("ffprobe"):resolved;
 }
-void VideoExporter::inspect(const QString &source,const QString &executable, ExportVideoTrack track) {
+void VideoExporter::inspect(const QString &source,const QString &executable, ExportVideoTrack track,
+                            quint64 revision) {
     if(active || subtitleThread || copyTimer || process.state()!=QProcess::NotRunning)return;
     ++jobSerial;active=true;cancelled=false;published=false;commitStarted=false;inspectionOnly=true;
+    inspectionRevision=revision;
     settings={};settings.source=QFileInfo(source).absoluteFilePath();settings.executable=resolveExecutable(executable);
     settings.previewTrack=track;
-    if(settings.executable.isEmpty()){complete(false,"找不到指定的 FFmpeg，請修正位置後重新讀取音軌");return;}
-    probeExecutable=resolveProbe(settings.executable);
+    probeExecutable=resolveProbe(executable);
     if(probeExecutable.isEmpty()){complete(false,"找不到 FFmpeg／ffprobe，請設定完整套件位置後重新讀取音軌");return;}
     temp=std::make_unique<QTemporaryDir>();
     if(!temp->isValid()){complete(false,"無法建立探測暫存目錄");return;}
     probedSource = sourceSnapshot(settings.source);
     if (!probedSource.isValid()) { complete(false,"無法識別來源影片"); return; }
     stage=Stage::SourceProbe;launch({"-v","error","-show_streams","-show_format","-of","json",settings.source});
+}
+
+bool ExportMediaInfo::matchesSourceVideo(const ExportMediaInfo &other) const
+{
+    return source.isValid() && source == other.source && videoStream == other.videoStream
+        && resolution == other.resolution && rotation == other.rotation
+        && displayMatrix == other.displayMatrix && displayAspect == other.displayAspect
+        && videoTimeBase == other.videoTimeBase && hasOrigin == other.hasOrigin
+        && originUs == other.originUs && hasVideoStart == other.hasVideoStart && videoStart == other.videoStart
+        && hasVideoDuration == other.hasVideoDuration && duration == other.duration
+        && audioStreams == other.audioStreams;
 }
 
 int VideoExporter::inactivityTimeout(qint64 bytes,qint64 duration) {

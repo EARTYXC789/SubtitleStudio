@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 2.0.4 LANGUAGES CXX)
+project(SubtitleStudio VERSION 2.0.5 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -14,7 +14,7 @@ set(QT_VERSION_MAJOR 6)
 set(QT_VERSION ${Qt6_VERSION})
 
 set(STUDIO_CORE_SOURCES subtitlemodel.cpp subtitlelookup.cpp projectfile.cpp srtfilehandler.cpp)
-set(STUDIO_RENDER_SOURCES subtitlerenderer.cpp subtitlerenderer.h subtitleoverlay.cpp subtitleoverlay.h)
+set(STUDIO_RENDER_SOURCES subtitlerenderer.cpp subtitlerenderer.h subtitlestyle.h subtitleoverlay.cpp subtitleoverlay.h)
 set(STUDIO_WINDOW_SOURCES ${STUDIO_RENDER_SOURCES} mainwindow.cpp mainwindow.h mainwindow.ui videopreviewwidget.cpp videopreviewwidget.h timelinewidget.cpp timelinewidget.h videoexporter.cpp videoexporter.h)
 
 set(PROJECT_SOURCES main.cpp ${STUDIO_WINDOW_SOURCES} ${STUDIO_CORE_SOURCES}
@@ -113,7 +113,7 @@ endif()
 if(BUILD_TESTING)
     add_executable(project_tests tests/project_tests.cpp ${STUDIO_CORE_SOURCES})
     target_include_directories(project_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(project_tests PRIVATE Qt6::Core)
+    target_link_libraries(project_tests PRIVATE Qt6::Gui)
     add_test(NAME project_tests COMMAND project_tests)
 endif()
 

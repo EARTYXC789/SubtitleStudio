@@ -1,4 +1,4 @@
-# Subtitle Studio — v2.0.4-beta
+# Subtitle Studio — v2.0.5-beta
 
 Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接編輯的多軌時間軸、影片播放、SRT 交換、多字幕同步及全螢幕預覽。
 
@@ -9,9 +9,9 @@ Qt 6.5+ / C++17 字幕編輯器：原生 `.ssp` 專案、Undo/Redo、可直接�
 - [靜態檢查與待驗收清單](doc/verification/TEST_REPORT.md)
 - [架構與資料流](doc/technical/ARCHITECTURE.md)
 - [更新紀錄](doc/history/CHANGELOG.md)
-- [v2.0.4-beta 開發日誌](doc/verification/V2_0_4_DEVELOPMENT.md)
+- [v2.0.5-beta 開發日誌](doc/verification/V2_0_5_DEVELOPMENT.md)
 
-預覽與 MP4 輸出使用同一套 Qt 字幕排版與繪製。字級預設 36，以 1080p 顯示高度為基準。切換「編輯外框」可查看輸出樣式，字級可在輸出設定中即時預覽。
+預覽與 MP4 輸出使用同一套 Qt 字幕排版與繪製。字級預設 36，以 1080p 顯示高度為基準。切換「編輯外框」可查看輸出樣式，請從「字幕 → 專案字幕字級」調整，修改可復原並儲存到各自的 SSP。影片載入後會在背景讀取顯示比例與時間基準。
 
 FFmpeg 將帶有毫秒時間戳的透明字幕影像合成到影片，保留可變影格率及影音相對時間。請使用包含 libx264、AAC、PNG、concat 和 overlay 的 FFmpeg 套件（含 ffprobe）。
 

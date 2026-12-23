@@ -1,5 +1,6 @@
 #include "videopreviewwidget.h"
 #include <cmath>
+#include <limits>
 #include <QMutex>
 #include <QPainter>
 #include <QResizeEvent>
@@ -184,6 +185,9 @@ qint64 VideoPreviewWidget::presentedPosition() const
     static const auto backend = qgetenv("QT_MEDIA_BACKEND").toLower();
     if (backend.isEmpty() || backend == "ffmpeg") {
         if (!frameOriginKnown) return -1;
+        if ((frameOriginUs > 0 && relative < std::numeric_limits<qint64>::min() + frameOriginUs)
+            || (frameOriginUs < 0 && relative > std::numeric_limits<qint64>::max() + frameOriginUs))
+            return -1;
         relative -= frameOriginUs;
     }
 #endif
@@ -205,11 +209,10 @@ void VideoPreviewWidget::setDisplayAspect(double dar)
     updateLayout();
 }
 
-void VideoPreviewWidget::setSubtitleSize(int size)
+void VideoPreviewWidget::setSubtitleStyle(const SubtitleStyle &value)
 {
-    size = qBound(12, size, 96);
-    if (style.size == size) return;
-    style.size = size;
+    if (style == value) return;
+    style = value;
     updateLayout();
 }
 
@@ -223,6 +226,7 @@ void VideoPreviewWidget::setEditingGuides(bool visible)
 
 void VideoPreviewWidget::setSelectedCaptions(const QVector<quint64> &selected)
 {
+    if (selectedIds == selected) return;
     selectedIds = selected;
     if (editingGuides) update();
 }

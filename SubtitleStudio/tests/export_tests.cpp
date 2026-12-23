@@ -292,11 +292,19 @@ static void sparseOverlay() {
     check(!SubtitleOverlay::prepare(rejected.path(),cues,tracks,style,storage,16.0/9,0,&stop).error.isEmpty());
     check(!QFileInfo::exists(rejected.filePath(QLatin1String(SubtitleOverlay::manifestName))));
     check(!SubtitleOverlay::prepare(rejected.path(),cues,tracks,style,storage,16.0/9,0,nullptr,{20,1,1000000}).error.isEmpty());
-    check(!SubtitleOverlay::prepare(rejected.path(),cues,tracks,style,storage,16.0/9,0,nullptr,{20,10,1}).error.isEmpty());
+    QTemporaryDir byteLimited, memoryLimited, overflow, reused;
+    check(!SubtitleOverlay::prepare(byteLimited.path(),cues,tracks,style,storage,16.0/9,0,nullptr,{20,10,1}).error.isEmpty());
+    check(!SubtitleOverlay::prepare(memoryLimited.path(),cues,tracks,style,storage,16.0/9,0,nullptr,{20,10,1000000,1}).error.isEmpty());
+    check(!QFileInfo::exists(memoryLimited.filePath(QLatin1String(SubtitleOverlay::manifestName))));
     auto longCues=cues;
     longCues[0].text=QString(4000,QChar(0x4e2d));
-    check(!SubtitleOverlay::prepare(rejected.path(),longCues,tracks,style,storage,16.0/9,0).error.isEmpty());
+    check(!SubtitleOverlay::prepare(overflow.path(),longCues,tracks,style,storage,16.0/9,0).error.isEmpty());
     check(!SubtitleOverlay::prepare(rejected.path(),cues,tracks,style,{1920,20},16.0/9,0).error.isEmpty());
+    const QVector<SubtitleItem> repeated{{1,0,1000,"same text",1,21},{2,1000,2000,"same text",2,22}};
+    check(SubtitleOverlay::prepare(reused.path(),repeated,tracks,style,storage,16.0/9,0,nullptr,{20,2,1000000}).hasStream);
+    check(ExportChecks::contents(reused.filePath(QLatin1String(SubtitleOverlay::manifestName)))
+        =="ffconcat version 1.0\nfile caption-0.png\noption framerate 1000\nduration 2.000\n"
+          "file caption-1.png\noption framerate 1000\n");
     SubtitleLookup lookup;
     SubtitleLookup::ActiveCursor frame;
     lookup.rebuild(cues,tracks);
@@ -330,6 +338,10 @@ int main(int argc,char **argv) {
     check(media.videoStream==3 && media.resolution==QSize(480,720) && media.videoTimeBase=="1:90000");
     check(std::abs(media.displayAspect-9.0/16)<0.0001);
     check(!VideoExporter::parseProbe(anamorphic,media,probeError,{1,3,{800,500}}));
+    check(!VideoExporter::parseProbe(anamorphic,media,probeError));
+    check(!VideoExporter::parseProbe(anamorphic,media,probeError,{0,2,{720,480}}));
+    const QByteArray ambiguous=R"({"streams":[{"index":0,"codec_type":"video","width":720,"height":480},{"index":3,"codec_type":"video","width":720,"height":480}]})";
+    check(!VideoExporter::parseProbe(ambiguous,media,probeError,{1,2,{720,480}}));
     check(!VideoExporter::parseProbe("{}",media,probeError));
     check(!VideoExporter::parseProbe("bad json",media,probeError));
     const QByteArray unknown=R"({"streams":[{"index":1,"codec_type":"video","width":720,"height":480,"time_base":"1/90000","start_pts":495000},{"index":2,"codec_type":"audio","sample_rate":"48000","channels":2,"start_time":"5.0","duration":"20.0"}],"format":{"start_time":"5.0","duration":"20.0"}})";
@@ -356,6 +368,14 @@ int main(int argc,char **argv) {
     check(args.contains("-copyts") && args.contains("-start_at_zero") && args.contains("passthrough"));
     QTemporaryDir dir;QFile f(dir.filePath("source.mp4"));check(f.open(QIODevice::WriteOnly));f.write("original");f.close();
     check(VideoExporter::sameFile(f.fileName(),dir.path()+"/./source.mp4"));
+    check(VideoExporter::parseProbe(probe,media,probeError));
+    media.source=VideoExporter::sourceSnapshot(f.fileName());
+    auto confirmed=media;
+    check(media.matchesSourceVideo(confirmed));
+    confirmed.videoTimeBase="1:90000";
+    check(!media.matchesSourceVideo(confirmed));
+    confirmed=media;confirmed.source.identity+="replacement";
+    check(!media.matchesSourceVideo(confirmed));
     QVector<SubtitleTrack> tracks{{1,"top"},{2,"bottom"}};
     QVector<SubtitleItem> cues{{1,-100,2000,"中文 \\path\n日本語",1,10},{2,1000,6000,"English",2,11}};
     check(subtitlePriorityBefore(0,100,1,0,50,2));

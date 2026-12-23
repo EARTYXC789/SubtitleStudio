@@ -2,6 +2,7 @@
 #include <QJsonDocument>
 #include "mainwindow.h"
 #include "timelinewidget.h"
+#include "videopreviewwidget.h"
 #include "srtfilehandler.h"
 #include "subtitlemodel.h"
 #include <QApplication>
@@ -96,6 +97,20 @@ static void run(){
  w.findChild<QComboBox*>("timelineZoom")->setCurrentIndex(0);w.findChild<QCheckBox*>("snapping")->setChecked(true);
  check(w.loadProjectFrom(dir.filePath("view.ssp"),error)&&w.timeline->zoomValue()==200&&!w.timeline->snappingEnabled()&&!w.timeline->autoFollowEnabled(),"view options restored");
  reset();check(w.history->count()==0&&w.subtitles.isEmpty()&&w.videoPath.isEmpty(),"new clears media and history");
+ const auto initialStyle=w.projectStyle;
+ auto editedStyle=initialStyle;editedStyle.size=initialStyle.size==63?64:63;
+ w.changeSubtitleStyle(editedStyle);
+ check(w.modified&&w.history->count()==1&&w.preview->subtitleStyle()==editedStyle,"style changes are undoable and repaint");
+ w.changeSubtitleStyle(editedStyle);
+ check(w.history->count()==1,"unchanged style adds no command");
+ w.history->undo();check(!w.modified&&w.projectStyle==initialStyle,"style undo reaches clean state");
+ w.history->redo();check(w.modified&&w.projectStyle==editedStyle,"style redo restores value");
+ const auto styledPath=dir.filePath("styled.ssp");
+ check(w.saveProjectTo(styledPath,error),"save styled project");
+ reset();
+ check(w.projectStyle==initialStyle&&w.loadProjectFrom(styledPath,error)
+       && w.preview->subtitleStyle()==editedStyle&&w.history->count()==0&&!w.modified,"saved style overrides new project defaults");
+ reset();
  for(int i=0;i<205;++i)importCue({i+1,i*100LL,i*100LL+50,"capacity",1});
  check(w.history->count()==200,"history capacity enforced");for(int i=0;i<200;++i)w.history->undo();check(w.subtitles.size()==5,"evicted history leaves correct base state");
  for(int i=0;i<200;++i)w.history->redo();check(w.subtitles.size()==205,"capacity redo");

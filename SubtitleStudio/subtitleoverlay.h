@@ -16,6 +16,7 @@ struct Limits {
     int cues = 20000;
     int images = 12000;
     qint64 bytes = 8LL * 1024 * 1024 * 1024;
+    qint64 workingBytes = 256LL * 1024 * 1024;
 };
 
 struct Result {

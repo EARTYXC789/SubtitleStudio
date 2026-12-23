@@ -1,4 +1,4 @@
-# Project format — v2.0.4-beta
+# Project format — v2.0.5-beta
 
 `.ssp` contains UTF-8 JSON. `format` is `SubtitleStudioProject`; `schemaVersion`
 is the integer 1, independent of application version. Unsupported schemas are
@@ -85,3 +85,18 @@ changes translation-unit boundaries only. Export-specific metadata, selected aud
 and job snapshots remain outside SSP; source cue IDs, times and order stay intact.
 
 The v2.0.4-beta 1080p reference subtitle size is a local application preference in QSettings. It requires no SSP or SRT field, and the schema remains 1.
+
+## v2.0.5-beta 專案字幕樣式
+
+Schema 仍為 1。新增可選的頂層 subtitleStyle 物件。舊檔若無此物件，會採內建樣式與 1080p 基準字級 36。若出現此物件，欄位須完整，非法資料會使載入失敗並保留目前文件。新版儲存時寫入樣式。在舊版應用程式重新儲存，新欄位可能被捨棄。
+
+| 欄位 | 格式 |
+| --- | --- |
+| family、size、weight | 非空字型名稱（最多 128 字元）、整數 12–96、Qt 字重整數 1–1000 |
+| textColor、outlineColor、outlineWidth | #AARRGGBB 顏色與 0–24 參考像素的描邊 |
+| horizontalAlignment | Qt 左／右／水平置中值 1、2、4 |
+| position | 水平錨點 0–1 |
+| lineSpacing、trackSpacing、horizontalPadding、verticalPadding | 0–108 參考像素 |
+| safeHorizontal、safeVertical | 單側安全邊界比例 0–0.45 |
+
+所有數字須為有限值。樣式屬於整個專案。SRT 不包含這些欄位。

@@ -8,6 +8,7 @@
 #include <memory>
 #include <atomic>
 #include <QDateTime>
+#include <QMetaType>
 #include "subtitlemodel.h"
 #include "subtitlerenderer.h"
 class QTimer;
@@ -22,6 +23,9 @@ struct ExportVideoTrack {
     int ordinal = -1;
     int count = 0;
     QSize codedSize;
+    bool operator==(const ExportVideoTrack &other) const {
+        return ordinal == other.ordinal && count == other.count && codedSize == other.codedSize;
+    }
 };
 struct SourceFileSnapshot {
     QString path, identity;
@@ -44,16 +48,20 @@ struct ExportMediaInfo {
     qint64 originUs = 0;
     bool hasOrigin = false, hasVideoStart = false, hasVideoDuration = false;
     double displayAspect = 0;
+    int rotation = 0;
+    QString displayMatrix;
     QString videoTimeBase = QStringLiteral("1:1000000");
     SourceFileSnapshot source;
+    bool matchesSourceVideo(const ExportMediaInfo &other) const;
 };
+Q_DECLARE_METATYPE(ExportMediaInfo)
 inline constexpr int exportQualityCrfs[] = {18,23,28};
 struct ExportSettings {
     QString source, target, executable;
     QStringList protectedPaths;
     QSize resolution;
     qint64 duration = 0, videoEnd = 0;
-    SourceFileSnapshot confirmedSource;
+    ExportMediaInfo confirmedMedia;
     ExportVideoTrack previewTrack;
     // -1 auto; -2 mute; nonnegative values are absolute ffprobe stream indices.
     int selectedAudioStream = -1;
@@ -72,7 +80,7 @@ public:
     bool busy() const { return active; }
     void start(const ExportSettings &, const QVector<SubtitleItem> &, const QVector<SubtitleTrack> &);
     void cancel();
-    void inspect(const QString &source, const QString &executable, ExportVideoTrack track = {});
+    void inspect(const QString &source, const QString &executable, ExportVideoTrack track, quint64 revision);
     static QString resolveProbe(const QString &executable);
     static QString resolveExecutable(const QString &);
     static bool parseProbe(const QByteArray &, ExportMediaInfo &, QString &error, ExportVideoTrack track = {});
@@ -85,7 +93,7 @@ public:
     static QStringList arguments(const ExportSettings &, const QString &output, bool hasOverlay);
     static int progressValue(const QByteArray &, qint64);
 signals:
-    void mediaReady(const ExportMediaInfo &);
+    void inspectionFinished(quint64 revision, const ExportMediaInfo &, const QString &error);
     void progress(int);
     void statusChanged(const QString &);
     void finished(bool success, const QString &message);
@@ -108,6 +116,7 @@ private:
     ExportMediaInfo sourceMedia;
     SourceFileSnapshot probedSource;
     bool inspectionOnly = false;
+    quint64 inspectionRevision = 0;
     QVector<SubtitleItem> cueSnapshot;
     QVector<SubtitleTrack> trackSnapshot;
     QString probeExecutable;

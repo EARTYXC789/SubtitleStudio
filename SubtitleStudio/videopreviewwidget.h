@@ -34,7 +34,7 @@ public:
     bool showsEditingGuides() const { return editingGuides; }
     void setDisplayAspect(double dar);
     void setFrameClockOrigin(qint64 originUs, bool known);
-    void setSubtitleSize(int size);
+    void setSubtitleStyle(const SubtitleStyle &value);
     void setEditingGuides(bool visible);
     void setSelectedCaptions(const QVector<quint64> &selected);
 signals:

@@ -1,5 +1,5 @@
 #pragma once
 namespace StudioVersion {
-inline constexpr const char *number = "2.0.4";
-inline constexpr const char *display = "v2.0.4-beta";
+inline constexpr const char *number = "2.0.5";
+inline constexpr const char *display = "v2.0.5-beta";
 }

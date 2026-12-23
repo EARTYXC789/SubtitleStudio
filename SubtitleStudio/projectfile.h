@@ -2,6 +2,7 @@
 #include <QString>
 #include <QVector>
 #include "subtitlemodel.h"
+#include "subtitlestyle.h"
 #include "version.h"
 #include <QByteArray>
 
@@ -10,6 +11,7 @@ struct StudioProject {
     QString name = QStringLiteral("Untitled"), videoPath;
     QVector<SubtitleTrack> tracks{{1, QStringLiteral("S1")}};
     QVector<SubtitleItem> cues;
+    SubtitleStyle subtitleStyle;
     qint64 position = 0;
     int zoom = 50;
     bool snapping = true, autoFollow = true;
