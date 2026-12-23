@@ -18,7 +18,6 @@
 #include <QThread>
 #include <QtMath>
 #include "videoexporter.h"
-#include "subtitleoverlay.h"
 #include <QTimer>
 #include <QFileInfo>
 #include <QDir>

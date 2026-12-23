@@ -537,7 +537,7 @@
     <customwidget>
       <class>AspectRatioWidget</class>
       <extends>QWidget</extends>
-      <header>aspectratiowidget.h</header>
+      <header>videopreviewwidget.h</header>
       <container>1</container>
     </customwidget>
   </customwidgets>

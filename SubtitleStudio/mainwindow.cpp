@@ -16,7 +16,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include "version.h"
 #include "videopreviewwidget.h"
 #include "subtitleeditor.h"
 #include <QApplication>
@@ -26,7 +25,6 @@
 #include <QEvent>
 #include "mainwindow.h"
 #include "studiotheme.h"
-#include "studioicons.h"
 #ifdef SUBTITLESTUDIO_QMAKE_BUILD
 #include <generated-ui/ui_mainwindow.h>
 #include <generated-ui/ui_exportvideodialog.h>
@@ -38,7 +36,6 @@
 #include <ui_ffmpegconfigdialog.h>
 #include <ui_shifttimedialog.h>
 #endif
-#include "srtfilehandler.h"
 #include <QCloseEvent>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -90,7 +87,6 @@ private:
 #include <QMenu>
 #include <QStyledItemDelegate>
 #include <QItemSelectionModel>
-#include "trackcolor.h"
 #include <cmath>
 #include <climits>
 

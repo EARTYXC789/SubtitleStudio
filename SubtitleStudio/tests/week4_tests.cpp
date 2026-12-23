@@ -1,5 +1,5 @@
 #include "mainwindow.h"
-#include "srtfilehandler.h"
+#include "projectfile.h"
 #include <QApplication>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -9,7 +9,6 @@
 #include <QAbstractButton>
 #include <QLabel>
 #include "videopreviewwidget.h"
-#include "aspectratiowidget.h"
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QDebug>

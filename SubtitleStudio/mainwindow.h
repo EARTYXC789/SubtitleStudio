@@ -5,7 +5,6 @@
 #include <QMainWindow>
 #include "subtitlemodel.h"
 #include <QVector>
-#include "subtitlelookup.h"
 #include <QUndoStack>
 #include <functional>
 #include <memory>

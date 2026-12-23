@@ -6,8 +6,8 @@
 #include <QEventLoop>
 #include <QTimer>
 #include "videoexporter.h"
-#include "subtitleoverlay.h"
-#include "subtitlelookup.h"
+#include "subtitlerenderer.h"
+#include "subtitlemodel.h"
 #include <QPainter>
 #include <QTextLayout>
 #include <cmath>

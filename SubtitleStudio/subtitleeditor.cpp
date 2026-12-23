@@ -1,7 +1,6 @@
 #include "subtitleeditor.h"
 #include "mainwindow.h"
 #include "videopreviewwidget.h"
-#include "trackcolor.h"
 #include "studiotheme.h"
 #ifdef SUBTITLESTUDIO_QMAKE_BUILD
 #include <generated-ui/ui_subtitlestyledialog.h>
@@ -230,40 +229,6 @@ private:
     RenderCaption caption;
     SubtitleLayout layout;
 };
-
-// Neutral black-gray painter palette icon with current text color swatch bar underneath.
-QIcon paletteIcon(const QColor &current)
-{
-    QIcon icon;
-    for (qreal dpr : {1.0, 1.5, 2.0}) {
-        const int px = int(std::round(22 * dpr));
-        QPixmap pixmap(px, px);
-        pixmap.setDevicePixelRatio(dpr);
-        pixmap.fill(Qt::transparent);
-        QPainter p(&pixmap);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.scale(22.0 / 64.0, 22.0 / 64.0);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor("#E2CEA6"));
-        p.drawEllipse(QRectF(4, 2, 56, 46));
-        p.setBrush(QColor("#1B1B1B"));
-        p.drawEllipse(QRectF(38, 29, 13, 11));
-        const std::pair<QPointF, const char *> dots[]{
-            {{18, 30}, "#EF4444"}, {{19, 16}, "#F59E0B"}, {{33, 11}, "#22C55E"}, {{47, 17}, "#3B82F6"}};
-        for (const auto &[center, color] : dots) {
-            p.setBrush(QColor(color));
-            p.drawEllipse(center, 6, 6);
-        }
-        if (current.isValid()) {
-            p.setPen(QPen(QColor("#787878"), 2.5));
-            p.setBrush(current);
-            p.drawRoundedRect(QRectF(5, 51, 54, 11), 2, 2);
-        }
-        p.end();
-        icon.addPixmap(pixmap);
-    }
-    return icon;
-}
 
 // Smoothly slides open horizontally from width 0 when subtitles are selected.
 class SlidePanel final : public QWidget {
@@ -1110,7 +1075,7 @@ void SubtitleEditor::State::syncQuickBar()
         canShrink |= style.size > 12;
         canGrow |= style.size < 96;
     }
-    quickColor->setIcon(paletteIcon(sameColor ? first.textColor : QColor()));
+    quickColor->setIcon(StudioIcons::paletteIcon(sameColor ? first.textColor : QColor()));
     quickBold->setChecked(allBold);
     quickItalic->setChecked(allItalic);
     quickUnderline->setChecked(allUnderline);

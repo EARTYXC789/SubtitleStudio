@@ -3,7 +3,7 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include "mainwindow.h"
-#include "srtfilehandler.h"
+#include "projectfile.h"
 #include <QApplication>
 #include <QAction>
 #include <QTableWidget>

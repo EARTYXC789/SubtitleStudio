@@ -3,7 +3,7 @@
 #include "mainwindow.h"
 #include "timelinewidget.h"
 #include "videopreviewwidget.h"
-#include "srtfilehandler.h"
+#include "projectfile.h"
 #include "subtitlemodel.h"
 #include <QApplication>
 #include <QTableWidget>

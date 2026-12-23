@@ -1,12 +1,12 @@
 #pragma once
+
+#include "subtitlemodel.h"
+#include <QByteArray>
 #include <QString>
 #include <QVector>
-#include "subtitlemodel.h"
-#include "subtitlestyle.h"
-#include "version.h"
-#include <QByteArray>
 
 class QJsonObject;
+
 struct StudioProject {
     QString appVersion = QString::fromLatin1(StudioVersion::display);
     QString name = QStringLiteral("Untitled"), videoPath;
@@ -28,5 +28,11 @@ public:
     static bool decode(const QByteArray &bytes, const QString &path, StudioProject &output, QString &error);
     static QByteArray encode(const StudioProject &p, const QString &path);
     static bool load(const QString &path, StudioProject &p, QString &error);
-    static bool save(const QString &path,const StudioProject &p,QString &error);
+    static bool save(const QString &path, const StudioProject &p, QString &error);
+};
+
+class SrtFileHandler {
+public:
+    static bool load(const QString &path, QVector<SubtitleItem> &items, QString &error);
+    static bool save(const QString &path, const QVector<SubtitleItem> &items, QString &error);
 };

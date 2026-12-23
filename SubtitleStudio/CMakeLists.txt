@@ -13,16 +13,16 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia)
 set(QT_VERSION_MAJOR 6)
 set(QT_VERSION ${Qt6_VERSION})
 
-set(STUDIO_CORE_SOURCES subtitlemodel.cpp subtitlestyle.cpp subtitlelookup.cpp projectfile.cpp srtfilehandler.cpp)
-set(STUDIO_RENDER_SOURCES subtitlerenderer.cpp subtitlerenderer.h subtitlestyle.h subtitleoverlay.cpp subtitleoverlay.h)
+set(STUDIO_CORE_SOURCES subtitlemodel.cpp projectfile.cpp)
+set(STUDIO_RENDER_SOURCES subtitlerenderer.cpp subtitlerenderer.h)
 set(STUDIO_WINDOW_SOURCES ${STUDIO_RENDER_SOURCES}
-    studiotheme.cpp studiotheme.h studioicons.cpp studioicons.h
+    studiotheme.cpp studiotheme.h
     mainwindow.cpp mainwindow.h mainwindow.ui
     subtitlestyledialog.ui subtitleplacementdialog.ui exportvideodialog.ui ffmpegconfigdialog.ui shifttimedialog.ui
     subtitleeditor.cpp subtitleeditor.h videopreviewwidget.cpp videopreviewwidget.h timelinewidget.cpp timelinewidget.h videoexporter.cpp videoexporter.h)
 
 set(PROJECT_SOURCES main.cpp ${STUDIO_WINDOW_SOURCES} ${STUDIO_CORE_SOURCES}
-    trackcolor.h subtitlemodel.h aspectratiowidget.h projectfile.h version.h subtitlelookup.h srtfilehandler.h
+    subtitlemodel.h projectfile.h
 )
 
 qt_add_executable(SubtitleStudio MANUAL_FINALIZATION ${PROJECT_SOURCES})
@@ -131,7 +131,7 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
- add_executable(export_tests tests/export_tests.cpp videoexporter.cpp videoexporter.h subtitlemodel.cpp subtitlestyle.cpp subtitlelookup.cpp ${STUDIO_RENDER_SOURCES})
+ add_executable(export_tests tests/export_tests.cpp videoexporter.cpp videoexporter.h subtitlemodel.cpp ${STUDIO_RENDER_SOURCES})
  target_include_directories(export_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
  target_link_libraries(export_tests PRIVATE Qt6::Widgets)
  add_test(NAME export_tests COMMAND export_tests -platform offscreen)

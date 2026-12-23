@@ -2,8 +2,7 @@
 #include <QFileInfo>
 #include "mainwindow.h"
 #include "timelinewidget.h"
-#include "aspectratiowidget.h"
-#include "srtfilehandler.h"
+#include "projectfile.h"
 #include <QApplication>
 #include <QAction>
 #include <QTableWidget>
@@ -17,7 +16,6 @@
 #include <QTimer>
 #include <QPointer>
 #include "videopreviewwidget.h"
-#include "trackcolor.h"
 #include <QFontMetricsF>
 #include <QTextLayout>
 #include <QVideoSink>

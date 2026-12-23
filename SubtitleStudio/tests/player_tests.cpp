@@ -1,7 +1,7 @@
 #include <QUrl>
 #include "videoexporter.h"
 #include "mainwindow.h"
-#include "aspectratiowidget.h"
+#include "videopreviewwidget.h"
 #include "timelinewidget.h"
 #include <QApplication>
 #include <QMediaPlayer>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QIcon>
 #include <QPalette>
 #include <QString>
 
@@ -34,3 +35,41 @@ QPalette palette();
 QString styleSheet();
 
 } // namespace StudioTheme
+
+namespace StudioIcons {
+
+enum class Glyph {
+    Open,
+    Save,
+    Video,
+    Undo,
+    Redo,
+    Add,
+    Remove,
+    Split,
+    Style,
+    Placement,
+    Snap,
+    Export,
+    Play,
+    Pause,
+    Stop,
+    Fullscreen,
+    Restore,
+    EyeOn,
+    EyeOff,
+    LockOn,
+    LockOff,
+    ExportOn,
+    ExportOff,
+    Up,
+    Down,
+    Rename,
+    Settings
+};
+
+QIcon icon(Glyph glyph, int logicalSize = 16);
+QIcon coloredIcon(Glyph glyph, const QColor &color, int logicalSize = 16);
+QIcon paletteIcon(const QColor &current);
+
+} // namespace StudioIcons

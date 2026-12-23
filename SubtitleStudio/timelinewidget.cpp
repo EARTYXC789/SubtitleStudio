@@ -16,7 +16,6 @@
 #include <QContextMenuEvent>
 #include <cmath>
 #include "subtitlemodel.h"
-#include "trackcolor.h"
 #include "studiotheme.h"
 
 TimelineWidget::TimelineWidget(const QVector<SubtitleItem> *data, QWidget *parent)
