@@ -1,4 +1,12 @@
-# 架構與資料流 — v2.1.0-beta
+# 架構與資料流 — v2.2.0-beta
+
+## v2.2.0-beta GUI 重構與檢視層映射
+
+- **主題與向量圖示**：`studiotheme.h/.cpp` 集中定義黑灰無縫 FILL 主題（深灰背景、0px 邊距分隔線、高對比按鈕與滑桿樣式，保留 Fusion 原生 `QCheckBox` 勾選指示器）；`studioicons.h/.cpp` 以 `QPainterPath` 即時繪製多 DPI 向量圖示（含播放、全螢幕、三狀態軌道旗標、調色盤與工具按鈕），不新增 `Qt6::Svg` 外部模組依賴。
+- **獨立 `.ui` 對話框**：`subtitlestyledialog.ui`、`subtitleplacementdialog.ui`、`exportvideodialog.ui`、`ffmpegconfigdialog.ui`、`shifttimedialog.ui` 由 `uic` 生成並掛載於既有對話框類別，保留原有公開 API、草稿預覽（draft preview）與正式提交（`QUndoStack`）界線。
+- **滑出式快捷樣式列**：`SubtitleEditor` 提供 `SlidePanel` 與符號式快捷列（調色盤、字型、`A-`/`A+`、`B`/`I`/`U`/`S`），僅在 `selectedCueIds` 非空時展開；任何變更直接寫入字幕覆寫欄位並透過 `MainWindow` 提交單筆 `QUndoCommand`，不破壞三層樣式繼承語意。
+- **檢視層時間排序與視覺欄序**：`MainWindow` 保留 `QVector<SubtitleItem>` 既有儲存語意，於表格更新時以 `tableRowsToModel`／`cueToTableRow` 建立 `(startMs ↑, endMs ↑, trackOrder ↑, cueId ↑)` 檢視排序；透過 `QHeaderView::moveSection(4, 1)` 讓視覺欄序呈現為 `編號 | 軌道 | 開始時間 ▲ | 結束時間 | 字幕內容（Stretch）`，同時維持既有程式與測試對邏輯欄索引 `0..4` 的相容性。
+- **預覽繪製與測試相容**：`VideoPreviewWidget` 拖曳外框沿用軌道配色，吸附導線與安全區輔助線採用 `#FF3B6B`；`MainWindow` 於空字幕切換「編輯外框」時不覆寫合成測試字幕，確保 `gui_layout_tests` 與實際編輯流程一致。
 
 ## 視覺化字幕編輯
 

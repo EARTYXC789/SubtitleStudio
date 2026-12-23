@@ -1,6 +1,6 @@
-# Subtitle Studio v2.1.0-beta
+# Subtitle Studio v2.2.0-beta
 
-Qt Designer / C++17 字幕編輯器，維持左側 16:9 Fit 影片預覽、右側字幕清單、下方多軌時間軸與深色主題。
+Qt Designer / C++17 多軌字幕編輯器，採用黑灰無縫 FILL 工作區、傳統選單列、左側 16:9 Fit 影片預覽、右側時間排序字幕清單（含滑出式符號快捷樣式列）與下方多軌時間軸。
 
 ## 建置
 
@@ -8,13 +8,21 @@ Qt Designer / C++17 字幕編輯器，維持左側 16:9 Fit 影片預覽、右�
 
 ```powershell
 $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\Ninja;" + $env:PATH
-& C:/Qt/Tools/CMake_64/bin/cmake.exe -S SubtitleStudio -B SubtitleStudio/build-v151-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:/Qt/6.11.2/mingw_64
-& C:/Qt/Tools/CMake_64/bin/cmake.exe --build SubtitleStudio/build-v151-debug -j 4
-& C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir SubtitleStudio/build-v151-debug --output-on-failure
-& ./SubtitleStudio/build-v151-debug/SubtitleStudio.exe
+& C:/Qt/Tools/CMake_64/bin/cmake.exe -S SubtitleStudio -B SubtitleStudio/build-v220-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:/Qt/6.11.2/mingw_64
+& C:/Qt/Tools/CMake_64/bin/cmake.exe --build SubtitleStudio/build-v220-debug -j 4
+& C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir SubtitleStudio/build-v220-debug --output-on-failure
+& ./SubtitleStudio/build-v220-debug/SubtitleStudio.exe
 ```
 
-也可由 Qt Creator 開啟 CMakeLists.txt 或 SubtitleStudio.pro。qmake 請使用全新建置目錄執行 `qmake ../SubtitleStudio.pro CONFIG+=release`，再執行 `mingw32-make -j4 release`。部署其他電腦需使用相同 kit 的 windeployqt；無 Qt 電腦的部署仍待驗證。本版未執行上述建置、測試與啟動命令；靜態檢查與待驗收項目見 [TEST_REPORT.md](../verification/TEST_REPORT.md)。
+也可由 Qt Creator 開啟 `CMakeLists.txt` 或 `SubtitleStudio.pro`。`qmake` 請使用全新建置目錄執行 `qmake ../SubtitleStudio.pro CONFIG+=release`，再執行 `mingw32-make -j4 release`。部署其他電腦需使用相同 kit 的 `windeployqt`；無 Qt 電腦的部署仍待驗證。本版已完成 Windows 11 + Qt 6.11.2 實機建置、`qmake` 檢查、CTest 10/10 與真實 FFmpeg MP4 輸出驗收，詳見 [TEST_REPORT.md](../verification/TEST_REPORT.md) 與 [V2_2_0_GUI_VERIFICATION.md](../verification/V2_2_0_GUI_VERIFICATION.md)。
+
+## v2.2.0-beta 介面與操作重點
+
+- **無縫黑灰版面與傳統選單列**：主視窗以全滿分割線連接影片預覽、字幕清單與多軌時間軸，上方保留「檔案・編輯・字幕・軌道」傳統選單列。
+- **滑出式快捷樣式列**：於清單、預覽或時間軸選取一筆以上字幕後，右側工具列自動平滑滑出符號式快捷樣式列，可即時變更文字色（調色盤）、字型、字級（`A-`/`A+`）與粗體／斜體／底線／刪除線（`B`/`I`/`U`/`S`），支援一鍵復原（`Ctrl+Z`）；取消選取時自動收合。
+- **字幕清單時間排序與欄序**：清單永遠依時間由早到晚排序，欄位順序為 `編號 | 軌道 | 開始時間 ▲ | 結束時間 | 字幕內容`，字幕內容欄自動延展填滿剩餘寬度。
+- **預覽拖曳回饋**：選取與拖曳外框維持原軌道配色，吸附至畫面中線或安全邊界時顯示桃亮紅色（`#FF3B6B`）導線。
+- **獨立對話框設計**：樣式設定、定位與文字區域、影片輸出、FFmpeg 設定、批次平移時間皆對應獨立 `.ui` 檔，便於使用 Qt Designer 維護。
 
 ## 專案與 SRT
 

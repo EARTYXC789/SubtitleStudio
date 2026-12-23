@@ -1,5 +1,15 @@
 # SubtitleStudio 版本紀錄
 
+## v2.2.0-beta
+
+- **黑灰無縫 FILL 主題與圖示系統**：新增 `studiotheme.h/.cpp` 與 `studioicons.h/.cpp`，全面改採純中性黑灰配色（無額外 `Qt6::Svg` 依賴之多 DPI 向量圖示）；以 0px 邊距之 `editorSplitter`／`workspaceSplitter` 無縫填滿主視窗，保留傳統 `QMenuBar`（「檔案・編輯・字幕・軌道」）與所有既有快捷鍵。
+- **5 個獨立 `.ui` 對話框**：新增 `subtitlestyledialog.ui`、`subtitleplacementdialog.ui`、`exportvideodialog.ui`、`ffmpegconfigdialog.ui`、`shifttimedialog.ui`，將原本純程式碼建構的複雜對話框獨立為可於 Qt Designer 編輯之介面檔，同步註冊至 `CMakeLists.txt` 與 `SubtitleStudio.pro`。
+- **滑出式符號快捷樣式列**：於右側字幕工具列新增平滑滑出面板（`SlidePanel`，220ms `OutCubic`），僅於選取至少一筆字幕時顯現；提供調色盤、字型選單、`A-`/`A+` 字級微調、粗體（`B`）、斜體（`I`）、底線（`U`）、刪除線（`S`），每次操作自動寫入 `QUndoStack` 並同步預覽與清單。
+- **字幕清單時間排序與欄序重排**：於檢視層依 `(startMs ↑, endMs ↑, trackOrder ↑, cueId ↑)` 排序並透過 `tableRowsToModel`／`cueToTableRow` 維持底層模型與 `cueId` 穩定對映；透過 `QHeaderView::moveSection(4, 1)` 將視覺欄位重排為 `編號 | 軌道 | 開始時間 ▲ | 結束時間 | 字幕內容（Stretch）`，完整保留邏輯欄索引 `0..4` 相容性。
+- **影片預覽回饋與軌道狀態列**：預覽拖曳選取外框保留原本軌道配色，畫面吸附導線與安全區輔助線改為桃亮紅色（`#FF3B6B`）；軌道列並排提供可見、鎖定、影片輸出三旗標切換。
+- **相容性與回歸修正**：修正 `gui_layout_tests` 於空字幕狀態切換「編輯外框」時的指標安全問題、`subtitlePanel` 最小寬度收斂、`QCheckBox` 勾選顯示與 150% DPI 時間欄寬度（114px）；沿用 SSP Schema 2（不變更專案格式）。
+- **實機建置與驗收**：於 Windows 11 + Qt 6.11.2（MinGW 13.1）／CMake + Ninja 建置通過、`qmake` 驗證通過、CTest **10/10 通過**，並完成 100%／150% DPI GUI、真實 FFmpeg MP4 輸出比對、90° 旋轉影片、奇數解析度／SAR 4:3／非零 PTS 與多影片流保守拒絕等實機驗證（詳見 `doc/verification/V2_2_0_GUI_VERIFICATION.md`）。
+
 ## v2.1.0-beta
 
 - 新增影片預覽點選、複選、拖曳定位、四角字級、側邊換行寬度、方向鍵微調、畫面吸附及批次對齊與分布。

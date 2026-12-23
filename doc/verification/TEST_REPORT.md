@@ -226,3 +226,16 @@ VFR、音軌選單與實際影音輸出均尚待實測。請使用可信任目�
 本版未執行編譯、CMake configure/build、qmake、CTest、單元測試、GUI、FFmpeg、ffprobe 或實際影片輸出。以下歷史測試紀錄僅適用於各自版本。
 
 [v2.1.0-beta 開發日誌](V2_1_0_DEVELOPMENT.md)
+
+## v2.2.0-beta 實機建置、測試與 GUI／FFmpeg 驗收
+
+| 範圍 | 實際執行與結果 |
+| --- | --- |
+| 建置系統 | Windows 11 + Qt 6.11.2（MinGW 13.1）／CMake + Ninja 編譯 0 錯誤；`qmake ../SubtitleStudio.pro` 退出碼 0 |
+| 自動化單元測試 | CTest **10/10 通過**（`week1_tests`、`week2_tests`、`week3_tests`、`week4_tests`、`gui_layout_tests`、`player_tests`、`track_tests`、`project_tests`、`undo_tests`、`export_tests`） |
+| 實機 GUI 與 DPI | Windows 原生 QPA 啟動驗證 100% 與 150% DPI：黑灰無縫 FILL 版面、傳統選單列、5 個 `.ui` 對話框、滑出式符號快捷樣式列（含復原／重做）、時間排序與 `編號\|軌道\|開始時間\|結束時間\|字幕內容` 欄序、軌道色拖曳框＋桃亮紅 `#FF3B6B` 吸附線、Esc 取消、鎖定保護、全螢幕 HUD |
+| 真實 FFmpeg MP4 輸出 | 實機執行 FFmpeg 8.1／ffprobe 輸出 MP4 並抽幀比對純輸出預覽（`t=2.6s`）；實測 90° 旋轉 MP4、奇數像素 `321×241`＋SAR 4:3＋非零 PTS 3.5s MP4、多影片流保守拒絕，以及 Schema 1 → Schema 2 遷移 |
+
+剩餘未於實體環境測得之邊界項目（VFR 可變幀率影片、鏡像矩陣影片、BT.601／BT.709／HDR 色彩目視比對、實體低磁碟空間磁區與無 Qt 電腦 `windeployqt` 部署）已明確記錄於下方完整報告。
+
+[v2.2.0-beta GUI 與實機驗收報告](V2_2_0_GUI_VERIFICATION.md)
