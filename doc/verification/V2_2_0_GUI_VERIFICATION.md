@@ -10,8 +10,9 @@
 2. **滿版 FILL 無縫版面**：移除 `mainwindow.ui` 外圍留白與圓角卡片區塊，改以 `0 px` 邊距、`1 px` 細線與 4 px 水平／垂直可拖曳 `QSplitter`（`editorSplitter`＋`workspaceSplitter`）滿版填滿視窗。
 3. **舊式導覽列**：保留傳統頂部 `QMenuBar`（`檔案`、`編輯`、`字幕`、`軌道`）為主導覽，搭配精簡單色向量圖示工具列（`studioicons.h/.cpp` 支援 1x/1.5x/2x 多倍 DPI，不新增 `Qt6::Svg` 相依）。
 4. **預覽拖曳視覺規則**：字幕拖曳／選取外框與控制點邊框**保留原軌道色彩**（`subtitleTrackColor(trackId)`），拖曳吸附提線與安全區輔助線採**桃亮紅色 `#FF3B6B`**；切換純輸出預覽（`previewGuides` OFF）時完全隱藏。
-5. **字幕清單依時間排序**：`subtitleTable` 檢視層一律依 `(startMs ↑, endMs ↑, 軌道順序 ↑, cueId ↑)` 自動排序（不以建立順序），透過 `MainWindow::tableRowsToModel`／`cueToTableRow` 穩定映射 `cueId`，保留底層 `subtitles` 模型、SSP Schema 2 與 `SubtitleLookup` 語意不變。
-6. **五個複雜彈出視窗抽離為獨立 `.ui` 檔**：
+5. **字幕清單依時間排序與欄位次序**：`subtitleTable` 檢視層一律依 `(startMs ↑, endMs ↑, 軌道順序 ↑, cueId ↑)` 自動排序（不以建立順序），並以 `QHeaderView::moveSection(4, 1)`＋`QHeaderView::Stretch` 呈現 **`編號 | 軌道 | 開始時間 ▲ | 結束時間 | 字幕內容（最大寬度自動延展）`**，同時保留邏輯欄號 `0..4`、底層 `subtitles` 模型、SSP Schema 2 與 `SubtitleLookup` 語意不變。
+6. **工具列滑動字體符號快捷列（選取字幕才顯現）**：於 `SubtitleEditor` 整合 `paletteIcon`、`SlidePanel`（220 ms `OutCubic` 平滑展開）與符號快捷控制（調色盤文字色、`QFontComboBox` 字型、`A-`/`A+` 字級微調、`B` 粗體、`I` 斜體、`U` 底線、`S` 刪除線）；無選取時收合為寬度 0，涵蓋鎖定軌時停用灰化，每次變更皆寫入單筆原子 `QUndoCommand`。
+7. **五個複雜彈出視窗抽離為獨立 `.ui` 檔**：
    - `SubtitleStudio/subtitlestyledialog.ui`（5 分頁樣式繼承與覆寫、棋盤格預覽、色塊與字型挑選）
    - `SubtitleStudio/subtitleplacementdialog.ui`（互動 3×3 九宮格錨點同步 `placementAnchor`）
    - `SubtitleStudio/exportvideodialog.ui`（MP4 預檢摘要、停用輸出軌道提醒、目標路徑即時驗證）

@@ -21,7 +21,9 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFontComboBox>
 #include <QFontDialog>
+#include <QFontInfo>
 #include <QFormLayout>
 #include <QHash>
 #include <QHBoxLayout>
@@ -39,7 +41,9 @@
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QStyle>
+#include <QToolBar>
 #include <QToolButton>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -226,6 +230,78 @@ private:
     RenderCaption caption;
     SubtitleLayout layout;
 };
+
+// Neutral black-gray painter palette icon with current text color swatch bar underneath.
+QIcon paletteIcon(const QColor &current)
+{
+    QIcon icon;
+    for (qreal dpr : {1.0, 1.5, 2.0}) {
+        const int px = int(std::round(22 * dpr));
+        QPixmap pixmap(px, px);
+        pixmap.setDevicePixelRatio(dpr);
+        pixmap.fill(Qt::transparent);
+        QPainter p(&pixmap);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(22.0 / 64.0, 22.0 / 64.0);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor("#E2CEA6"));
+        p.drawEllipse(QRectF(4, 2, 56, 46));
+        p.setBrush(QColor("#1B1B1B"));
+        p.drawEllipse(QRectF(38, 29, 13, 11));
+        const std::pair<QPointF, const char *> dots[]{
+            {{18, 30}, "#EF4444"}, {{19, 16}, "#F59E0B"}, {{33, 11}, "#22C55E"}, {{47, 17}, "#3B82F6"}};
+        for (const auto &[center, color] : dots) {
+            p.setBrush(QColor(color));
+            p.drawEllipse(center, 6, 6);
+        }
+        if (current.isValid()) {
+            p.setPen(QPen(QColor("#787878"), 2.5));
+            p.setBrush(current);
+            p.drawRoundedRect(QRectF(5, 51, 54, 11), 2, 2);
+        }
+        p.end();
+        icon.addPixmap(pixmap);
+    }
+    return icon;
+}
+
+// Smoothly slides open horizontally from width 0 when subtitles are selected.
+class SlidePanel final : public QWidget {
+public:
+    explicit SlidePanel(QWidget *parent = nullptr) : QWidget(parent), content(new QWidget(this)) {
+        animation.setDuration(220);
+        animation.setEasingCurve(QEasingCurve::OutCubic);
+        QObject::connect(&animation, &QVariantAnimation::valueChanged, this,
+                         [this](const QVariant &value) { setProgress(value.toReal()); });
+    }
+    QWidget *body() const { return content; }
+    void finishSetup() {
+        content->adjustSize();
+        setFixedHeight(content->height());
+        setProgress(0);
+    }
+    void setShown(bool value) {
+        if (shown == value) return;
+        shown = value;
+        animation.stop();
+        animation.setStartValue(progress);
+        animation.setEndValue(value ? 1.0 : 0.0);
+        animation.start();
+    }
+private:
+    void setProgress(qreal value) {
+        progress = value;
+        const int full = content->width();
+        const int width = qRound(full * progress);
+        setFixedWidth(width);
+        content->move(width - full, 0);
+        content->setVisible(width > 0);
+    }
+    QWidget *content;
+    QVariantAnimation animation;
+    qreal progress = 0;
+    bool shown = false;
+};
 }
 
 struct SubtitleEditor::State {
@@ -268,6 +344,26 @@ struct SubtitleEditor::State {
         bool moved = false;
     };
     std::optional<Gesture> gesture;
+
+    // Toolbar slide-out quick typography controls (shown only when cues are selected).
+    SlidePanel *quickPanel = nullptr;
+    QToolButton *quickColor = nullptr;
+    QFontComboBox *quickFont = nullptr;
+    QToolButton *quickSizeDown = nullptr;
+    QToolButton *quickSizeUp = nullptr;
+    QToolButton *quickBold = nullptr;
+    QToolButton *quickItalic = nullptr;
+    QToolButton *quickUnderline = nullptr;
+    QToolButton *quickStrikeOut = nullptr;
+    void buildQuickBar(QObject *context, QToolBar *toolbar, QAction *beforeAction);
+    void syncQuickBar();
+    void applyQuickStyle(const char *key, const QVariant &value, const QString &label);
+    void stepQuickFontSize(int delta);
+    void chooseQuickColor();
+    SubtitleStyle effectiveStyle(const SubtitleItem &item) const {
+        const auto *owner = track(item.trackId);
+        return owner ? *SubtitleRenderer::resolve(item, *owner, w.projectStyle).resolvedStyle : w.projectStyle;
+    }
 
     const SubtitleTrack *track(quint64 id) const {
         const int index = subtitleTrackIndex(w.tracks, id);
@@ -875,8 +971,212 @@ void SubtitleEditor::State::changeTrackFlag(int flag, bool value)
     w.changeTrack(tr("調整軌道狀態"), changed);
 }
 
+void SubtitleEditor::State::buildQuickBar(QObject *context, QToolBar *toolbar, QAction *beforeAction)
+{
+    if (!toolbar || quickPanel) return;
+    quickPanel = new SlidePanel(toolbar);
+    quickPanel->setObjectName("quickStylePanel");
+    auto *body = quickPanel->body();
+    auto *line = new QHBoxLayout(body);
+    line->setContentsMargins(8, 1, 4, 1);
+    line->setSpacing(4);
+
+    auto *divider = new QFrame(body);
+    divider->setFrameShape(QFrame::VLine);
+    divider->setStyleSheet(QStringLiteral("color:#3A3A3A;"));
+    divider->setFixedHeight(18);
+    line->addWidget(divider);
+
+    quickColor = new QToolButton(body);
+    quickColor->setObjectName("quickColorButton");
+    quickColor->setIconSize(QSize(20, 20));
+    quickColor->setFixedSize(28, 26);
+    quickColor->setToolTip(SubtitleEditor::tr("文字顏色與透明度"));
+    quickColor->setAccessibleName(quickColor->toolTip());
+
+    quickFont = new QFontComboBox(body);
+    quickFont->setObjectName("quickFontBox");
+    quickFont->setEditable(false);
+    quickFont->setMaxVisibleItems(16);
+    quickFont->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    quickFont->setMinimumContentsLength(10);
+    quickFont->setFixedWidth(156);
+    quickFont->setFixedHeight(26);
+    quickFont->setToolTip(SubtitleEditor::tr("字幕字型"));
+    quickFont->setAccessibleName(quickFont->toolTip());
+
+    const QString symStyle = QStringLiteral(
+        "QToolButton { color:#D4D4D4; background:#262626; border:1px solid #424242; border-radius:2px; padding:0px; }"
+        "QToolButton:hover { background:#363636; border-color:#6A6A6A; color:#FFFFFF; }"
+        "QToolButton:pressed { background:#1F1F1F; }"
+        "QToolButton:checked { color:#FFFFFF; background:#4A4A4A; border-color:#D4D4D4; }"
+        "QToolButton:disabled { color:#5A5A5A; background:#1A1A1A; border-color:#2A2A2A; }");
+
+    auto makeSymbolBtn = [&](const char *objName, const QString &symbol, const QString &tip,
+                             bool checkable, const QFont &font, int width = 26) {
+        auto *btn = new QToolButton(body);
+        btn->setObjectName(QLatin1String(objName));
+        btn->setText(symbol);
+        btn->setFont(font);
+        btn->setCheckable(checkable);
+        btn->setFixedSize(width, 26);
+        btn->setStyleSheet(symStyle);
+        btn->setToolTip(tip);
+        btn->setAccessibleName(tip);
+        return btn;
+    };
+
+    QFont sizeFont(QStringLiteral("Segoe UI"), 9);
+    sizeFont.setBold(true);
+    quickSizeDown = makeSymbolBtn("quickSizeDownButton", QStringLiteral("A-"), SubtitleEditor::tr("縮小字級 (-2)"), false, sizeFont, 28);
+    quickSizeUp   = makeSymbolBtn("quickSizeUpButton",   QStringLiteral("A+"), SubtitleEditor::tr("放大字級 (+2)"), false, sizeFont, 28);
+
+    QFont boldFont(QStringLiteral("Georgia"), 10);
+    boldFont.setBold(true);
+    quickBold = makeSymbolBtn("quickBoldButton", QStringLiteral("B"), SubtitleEditor::tr("粗體"), true, boldFont);
+
+    QFont italicFont(QStringLiteral("Georgia"), 10);
+    italicFont.setItalic(true);
+    quickItalic = makeSymbolBtn("quickItalicButton", QStringLiteral("I"), SubtitleEditor::tr("斜體"), true, italicFont);
+
+    QFont underlineFont(QStringLiteral("Georgia"), 10);
+    underlineFont.setUnderline(true);
+    quickUnderline = makeSymbolBtn("quickUnderlineButton", QStringLiteral("U"), SubtitleEditor::tr("底線"), true, underlineFont);
+
+    QFont strikeFont(QStringLiteral("Georgia"), 10);
+    strikeFont.setStrikeOut(true);
+    quickStrikeOut = makeSymbolBtn("quickStrikeOutButton", QStringLiteral("S"), SubtitleEditor::tr("刪除線"), true, strikeFont);
+
+    line->addWidget(quickColor);
+    line->addWidget(quickFont);
+    line->addWidget(quickSizeDown);
+    line->addWidget(quickSizeUp);
+    line->addWidget(quickBold);
+    line->addWidget(quickItalic);
+    line->addWidget(quickUnderline);
+    line->addWidget(quickStrikeOut);
+
+    quickPanel->finishSetup();
+    if (beforeAction) toolbar->insertWidget(beforeAction, quickPanel);
+    else toolbar->addWidget(quickPanel);
+
+    QObject::connect(quickColor, &QToolButton::clicked, context, [this] { chooseQuickColor(); });
+    QObject::connect(quickFont, &QComboBox::activated, context, [this] {
+        applyQuickStyle("family", quickFont->currentFont().family(), SubtitleEditor::tr("變更字型"));
+    });
+    QObject::connect(quickSizeDown, &QToolButton::clicked, context, [this] { stepQuickFontSize(-2); });
+    QObject::connect(quickSizeUp, &QToolButton::clicked, context, [this] { stepQuickFontSize(2); });
+    QObject::connect(quickBold, &QToolButton::clicked, context, [this](bool checked) {
+        applyQuickStyle("weight", int(checked ? QFont::Bold : QFont::Normal),
+                        checked ? SubtitleEditor::tr("設為粗體") : SubtitleEditor::tr("取消粗體"));
+    });
+    QObject::connect(quickItalic, &QToolButton::clicked, context, [this](bool checked) {
+        applyQuickStyle("italic", checked,
+                        checked ? SubtitleEditor::tr("設為斜體") : SubtitleEditor::tr("取消斜體"));
+    });
+    QObject::connect(quickUnderline, &QToolButton::clicked, context, [this](bool checked) {
+        applyQuickStyle("underline", checked,
+                        checked ? SubtitleEditor::tr("加上底線") : SubtitleEditor::tr("移除底線"));
+    });
+    QObject::connect(quickStrikeOut, &QToolButton::clicked, context, [this](bool checked) {
+        applyQuickStyle("strikeOut", checked,
+                        checked ? SubtitleEditor::tr("加上刪除線") : SubtitleEditor::tr("移除刪除線"));
+    });
+    syncQuickBar();
+}
+
+void SubtitleEditor::State::syncQuickBar()
+{
+    if (!quickPanel) return;
+    const auto items = selected(false);
+    const bool show = !items.isEmpty()
+        && std::all_of(items.cbegin(), items.cend(), [this](const SubtitleItem &item) { return track(item.trackId) != nullptr; });
+    quickPanel->setShown(show);
+    quickPanel->body()->setEnabled(show && !selected().isEmpty());
+    if (!show) return;
+
+    const auto first = effectiveStyle(items.first());
+    bool sameColor = true, sameFamily = true;
+    bool allBold = true, allItalic = true, allUnderline = true, allStrikeOut = true;
+    bool canShrink = false, canGrow = false;
+    for (const auto &item : items) {
+        const auto style = effectiveStyle(item);
+        sameColor &= style.textColor == first.textColor;
+        sameFamily &= style.family == first.family;
+        allBold &= style.weight >= QFont::Bold;
+        allItalic &= style.italic;
+        allUnderline &= style.underline;
+        allStrikeOut &= style.strikeOut;
+        canShrink |= style.size > 12;
+        canGrow |= style.size < 96;
+    }
+    quickColor->setIcon(paletteIcon(sameColor ? first.textColor : QColor()));
+    quickBold->setChecked(allBold);
+    quickItalic->setChecked(allItalic);
+    quickUnderline->setChecked(allUnderline);
+    quickStrikeOut->setChecked(allStrikeOut);
+    quickSizeDown->setEnabled(canShrink);
+    quickSizeUp->setEnabled(canGrow);
+
+    const QSignalBlocker block(quickFont);
+    int index = -1;
+    if (sameFamily) {
+        index = quickFont->findText(first.family);
+        if (index < 0) index = quickFont->findText(QFontInfo(QFont(first.family)).family());
+    }
+    quickFont->setPlaceholderText(sameFamily ? first.family : SubtitleEditor::tr("多種字型"));
+    quickFont->setCurrentIndex(index);
+}
+
+void SubtitleEditor::State::applyQuickStyle(const char *key, const QVariant &value, const QString &label)
+{
+    const auto before = selected();
+    if (before.isEmpty()) return;
+    auto after = before;
+    const auto name = QLatin1String(key);
+    for (auto &item : after) {
+        const auto current = effectiveStyle(item);
+        for (const auto &property : SubtitleStyles::properties())
+            if (name == QLatin1String(property.key) && property.read(current) != value)
+                item.styleOverride.insert(name, value);
+    }
+    commit(label, before, after);
+    redraw();
+    syncQuickBar();
+}
+
+void SubtitleEditor::State::stepQuickFontSize(int delta)
+{
+    const auto before = selected();
+    if (before.isEmpty()) return;
+    auto after = before;
+    for (auto &item : after) {
+        const auto current = effectiveStyle(item);
+        const int next = qBound(12, current.size + delta, 96);
+        if (next != current.size) item.styleOverride.insert(QStringLiteral("size"), next);
+    }
+    commit(delta > 0 ? SubtitleEditor::tr("放大字級") : SubtitleEditor::tr("縮小字級"), before, after);
+    redraw();
+    syncQuickBar();
+}
+
+void SubtitleEditor::State::chooseQuickColor()
+{
+    const auto items = selected();
+    if (items.isEmpty()) return;
+    const auto initial = effectiveStyle(items.first()).textColor;
+    pause();
+    const auto color = QColorDialog::getColor(initial, &w, SubtitleEditor::tr("文字顏色與透明度"),
+                                              QColorDialog::ShowAlphaChannel);
+    clearDrafts();
+    if (color.isValid())
+        applyQuickStyle("textColor", QVariant::fromValue(color), SubtitleEditor::tr("變更文字顏色"));
+    redraw();
+}
+
 void SubtitleEditor::State::updateActions()
 {
+    syncQuickBar();
     const auto *owner = currentTrack();
     const auto ids = w.selectedCueIds();
     const bool editable = !ids.isEmpty() && std::all_of(ids.cbegin(), ids.cend(), [this](quint64 id) {
@@ -1280,6 +1580,11 @@ SubtitleEditor::SubtitleEditor(MainWindow &window, QMenu *subtitleMenu, QMenu *t
 }
 
 SubtitleEditor::~SubtitleEditor() = default;
+
+void SubtitleEditor::attachQuickBar(QToolBar *toolbar, QAction *beforeAction)
+{
+    state->buildQuickBar(this, toolbar, beforeAction);
+}
 
 void SubtitleEditor::cancelGesture() { state->finishGesture(false); }
 bool SubtitleEditor::gestureActive() const { return state->gesture.has_value(); }

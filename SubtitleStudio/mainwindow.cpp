@@ -250,9 +250,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     ui->subtitleTable->setSortingEnabled(false);
     ui->subtitleTable->setItemDelegateForColumn(4,new TrackDelegate(&tracks,ui->subtitleTable));
     ui->subtitleTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    ui->subtitleTable->setColumnWidth(0, 40);
-    ui->subtitleTable->setColumnWidth(1, 120);
-    ui->subtitleTable->setColumnWidth(2, 120);
+    auto *tableHeader = ui->subtitleTable->horizontalHeader();
+    tableHeader->setStretchLastSection(false);
+    tableHeader->setSectionResizeMode(QHeaderView::Interactive);
+    tableHeader->setSectionResizeMode(3, QHeaderView::Stretch);
+    // Visual column order: 編號 (0) | 軌道 (4) | 開始時間 (1) | 結束時間 (2) | 字幕內容 (3, stretched)
+    tableHeader->moveSection(4, 1);
+    ui->subtitleTable->setColumnWidth(0, 42);
+    ui->subtitleTable->setColumnWidth(4, 64);
+    ui->subtitleTable->setColumnWidth(1, 114);
+    ui->subtitleTable->setColumnWidth(2, 114);
     connect(ui->subtitleTable, &QTableWidget::cellChanged, this, &MainWindow::editCell);
     connect(ui->subtitleTable->itemDelegate(), &QAbstractItemDelegate::closeEditor, this, [this] {
         // 等待編輯器關閉後恢復高亮；暫停播放時也會更新。
@@ -295,7 +302,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     if (auto *snap = findChild<QAction *>("actionVisualSnapping")) toolbar->addAction(snap);
     auto *tbSpacer = new QWidget(toolbar);
     tbSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    toolbar->addWidget(tbSpacer);
+    QAction *spacerAction = toolbar->addWidget(tbSpacer);
+    subtitleEditor->attachQuickBar(toolbar, spacerAction);
     exportToolbarButton = new QPushButton(tr("輸出 MP4…"), toolbar);
     exportToolbarButton->setObjectName("exportToolbarButton");
     exportToolbarButton->setProperty("emphasis", QStringLiteral("primary"));
