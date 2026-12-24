@@ -144,78 +144,117 @@ bool ProjectFile::decodeCueAppearance(const QJsonObject &object, SubtitleItem &c
         && optionalBool(placement, "wrap", p.wrap);
 }
 
-bool ProjectFile::decode(const QByteArray &bytes, const QString &path, StudioProject &output, QString &error) {
-        error.clear();
-        auto fail = [&] { error = QStringLiteral("專案資料無效，或不支援此 Schema（支援 1 與 2）。"); return false; };
-        if (bytes.size() > maxProjectBytes) {
-            error = QStringLiteral("專案 JSON 超過 128 MiB 上限。");
+bool ProjectFile::decode(const QByteArray &bytes, const QString &path, StudioProject &output, QString &error)
+{
+    error.clear();
+    const auto fail = [&error] {
+        error = QStringLiteral("專案資料無效，或不支援此 Schema（支援 1 與 2）。");
+        return false;
+    };
+    if (bytes.size() > maxProjectBytes) {
+        error = QStringLiteral("專案 JSON 超過 128 MiB 上限。");
+        return false;
+    }
+    if (QString::fromUtf8(bytes).toUtf8() != bytes) return fail();
+    QJsonParseError parse;
+    const auto document = QJsonDocument::fromJson(bytes, &parse);
+    if (parse.error != QJsonParseError::NoError || !document.isObject()) return fail();
+
+    const auto root = document.object();
+    const auto readInteger = [](const QJsonValue &value, qint64 minimum, qint64 maximum, qint64 &result) {
+        if (!value.isDouble()) return false;
+        const double number = value.toDouble();
+        if (!std::isfinite(number) || number < minimum || number > maximum || std::floor(number) != number)
             return false;
-        }
-        if (QString::fromUtf8(bytes).toUtf8() != bytes) return fail();
-        QJsonParseError parse;
-        auto document = QJsonDocument::fromJson(bytes, &parse);
-        if(parse.error != QJsonParseError::NoError || !document.isObject()) return fail();
-        const auto o = document.object();
-        auto integer = [](QJsonValue v, qint64 min, qint64 max, qint64 &out) {
-            if(!v.isDouble()) return false;
-            double n=v.toDouble(); if(!std::isfinite(n) || n<min || n>max || std::floor(n)!=n)return false;
-            out=qint64(n);return true;
-        };
-        constexpr qint64 maxId=9007199254740991LL;
-        qint64 n;
-        if(o["format"] != QJsonValue("SubtitleStudioProject") || !integer(o["schemaVersion"],1,2,n)
-           || !o["appVersion"].isString() || !o["name"].isString() || !o["videoPath"].isString()
-           || !o["tracks"].isArray() || !o["cues"].isArray() || !o["snapping"].isBool() || !o["autoFollow"].isBool())return fail();
-        const bool legacy = n == 1;
-        StudioProject p;p.appVersion=o["appVersion"].toString();p.tracks.clear();p.name=o["name"].toString();p.videoPath=o["videoPath"].toString();
-        p.sourceSchema = int(n);
-        if (p.videoPath.contains(QChar::Null)) return fail();
-        SubtitleStyleOverride defaults;
-        const auto style = o.value("subtitleStyle");
-        if (!decodeStyle(style, defaults, legacy ? (style.isUndefined() ? 0 : 14)
-            : int(SubtitleStyles::properties().size()), legacy)) {
-            error = QStringLiteral("專案字幕樣式含無效欄位或數值。");
-            return false;
-        }
-        p.subtitleStyle = SubtitleStyles::resolve(p.subtitleStyle, defaults);
-        if(!p.videoPath.isEmpty())p.videoPath=QDir(QFileInfo(path).absolutePath()).absoluteFilePath(p.videoPath);
-        if(!integer(o["position"],0,3599999999999LL,p.position) || !integer(o["zoom"],1,1000000,n))return fail();
-        p.zoom=int(n);
-        if(!integer(o["selectedTrack"],1,maxId,n))return fail();
-        p.selectedTrack=quint64(n);
-        if(!integer(o["nextCueId"],1,maxId,n))return fail();
-        p.nextCueId=quint64(n);
-        if(!integer(o["nextTrackId"],1,maxId,n))return fail();
-        p.nextTrackId=quint64(n);
-        p.snapping=o["snapping"].toBool();p.autoFollow=o["autoFollow"].toBool();
-        QSet<quint64> tracks, cues;
-        for(const auto &v:o["tracks"].toArray()) {
-            if(!v.isObject())return fail();
-            auto t=v.toObject();
-            if(!integer(t["id"],1,maxId,n) || !t["name"].isString() || !subtitleTrackNameValid(p.tracks,t["name"].toString(),0,true))return fail();
-            quint64 id=quint64(n);if(tracks.contains(id) || id>=p.nextTrackId)return fail();
-            SubtitleTrack track{id, t["name"].toString()};
-            if (!legacy && (!decodeStyle(t.value("styleOverride"), track.styleOverride)
-                || !optionalBool(t, "visible", track.visible) || !optionalBool(t, "locked", track.locked)
-                || !optionalBool(t, "exportEnabled", track.exportEnabled))) return fail();
-            tracks.insert(id);p.tracks.append(track);
-        }
-        if(tracks.isEmpty() || !tracks.contains(p.selectedTrack))return fail();
-        for(const auto &v:o["cues"].toArray()) {
-            if(!v.isObject())return fail();
-            auto c=v.toObject();SubtitleItem cue;
-            if(!integer(c["id"],1,maxId,n))return fail();
-            cue.id=quint64(n);
-            if(cues.contains(cue.id) || cue.id>=p.nextCueId)return fail();
-            cues.insert(cue.id);
-            if(!integer(c["trackId"],1,maxId,n) || !tracks.contains(quint64(n)))return fail();
-            cue.trackId=quint64(n);
-            if(!integer(c["startMs"],0,3599999999999LL,cue.startMs) || !integer(c["endMs"],1,3599999999999LL,cue.endMs)
-               || !SubtitleTimePolicy::valid(cue.startMs,cue.endMs) || !c["text"].isString())return fail();
-            if (!legacy && !decodeCueAppearance(c, cue)) return fail();
-            cue.text=c["text"].toString();cue.number=p.cues.size()+1;p.cues.append(cue);
-        }
-        output=std::move(p);return true;
+        result = qint64(number);
+        return true;
+    };
+    constexpr qint64 maxId = 9007199254740991LL;
+    constexpr qint64 lastSrtTimeMs = SubtitleTimePolicy::limit - 1;
+    qint64 schemaVersion;
+    if (root["format"] != QJsonValue("SubtitleStudioProject")
+        || !readInteger(root["schemaVersion"], 1, 2, schemaVersion)
+        || !root["appVersion"].isString() || !root["name"].isString() || !root["videoPath"].isString()
+        || !root["tracks"].isArray() || !root["cues"].isArray()
+        || !root["snapping"].isBool() || !root["autoFollow"].isBool()) return fail();
+
+    // 所有欄位與 ID 參照都驗證成功後，才取代呼叫端的專案資料。
+    const bool legacy = schemaVersion == 1;
+    StudioProject project;
+    project.appVersion = root["appVersion"].toString();
+    project.tracks.clear();
+    project.name = root["name"].toString();
+    project.videoPath = root["videoPath"].toString();
+    project.sourceSchema = int(schemaVersion);
+    if (project.videoPath.contains(QChar::Null)) return fail();
+
+    SubtitleStyleOverride defaults;
+    const auto style = root.value("subtitleStyle");
+    const int requiredFields = legacy ? (style.isUndefined() ? 0 : 14) : int(SubtitleStyles::properties().size());
+    if (!decodeStyle(style, defaults, requiredFields, legacy)) {
+        error = QStringLiteral("專案字幕樣式含無效欄位或數值。");
+        return false;
+    }
+    project.subtitleStyle = SubtitleStyles::resolve(project.subtitleStyle, defaults);
+    if (!project.videoPath.isEmpty())
+        project.videoPath = QDir(QFileInfo(path).absolutePath()).absoluteFilePath(project.videoPath);
+
+    qint64 zoom, selectedTrack, nextCueId, nextTrackId;
+    if (!readInteger(root["position"], 0, lastSrtTimeMs, project.position)
+        || !readInteger(root["zoom"], 1, 1000000, zoom)
+        || !readInteger(root["selectedTrack"], 1, maxId, selectedTrack)
+        || !readInteger(root["nextCueId"], 1, maxId, nextCueId)
+        || !readInteger(root["nextTrackId"], 1, maxId, nextTrackId)) return fail();
+    project.zoom = int(zoom);
+    project.selectedTrack = quint64(selectedTrack);
+    project.nextCueId = quint64(nextCueId);
+    project.nextTrackId = quint64(nextTrackId);
+    project.snapping = root["snapping"].toBool();
+    project.autoFollow = root["autoFollow"].toBool();
+
+    QSet<quint64> trackIds;
+    for (const auto &value : root["tracks"].toArray()) {
+        if (!value.isObject()) return fail();
+        const auto fields = value.toObject();
+        const auto name = fields["name"];
+        qint64 id;
+        if (!readInteger(fields["id"], 1, maxId, id) || !name.isString()) return fail();
+        SubtitleTrack track;
+        track.id = quint64(id);
+        track.name = name.toString();
+        if (!subtitleTrackNameValid(project.tracks, track.name, 0, true)
+            || trackIds.contains(track.id) || track.id >= project.nextTrackId) return fail();
+        if (!legacy && (!decodeStyle(fields.value("styleOverride"), track.styleOverride)
+            || !optionalBool(fields, "visible", track.visible) || !optionalBool(fields, "locked", track.locked)
+            || !optionalBool(fields, "exportEnabled", track.exportEnabled))) return fail();
+        trackIds.insert(track.id);
+        project.tracks.append(std::move(track));
+    }
+    if (!trackIds.contains(project.selectedTrack)) return fail();
+
+    QSet<quint64> cueIds;
+    for (const auto &value : root["cues"].toArray()) {
+        if (!value.isObject()) return fail();
+        const auto fields = value.toObject();
+        SubtitleItem cue;
+        qint64 cueId, trackId;
+        if (!readInteger(fields["id"], 1, maxId, cueId)) return fail();
+        cue.id = quint64(cueId);
+        if (cueIds.contains(cue.id) || cue.id >= project.nextCueId) return fail();
+        cueIds.insert(cue.id);
+        if (!readInteger(fields["trackId"], 1, maxId, trackId) || !trackIds.contains(quint64(trackId)))
+            return fail();
+        cue.trackId = quint64(trackId);
+        if (!readInteger(fields["startMs"], 0, lastSrtTimeMs, cue.startMs)
+            || !readInteger(fields["endMs"], 1, lastSrtTimeMs, cue.endMs)
+            || !SubtitleTimePolicy::valid(cue.startMs, cue.endMs) || !fields["text"].isString()) return fail();
+        if (!legacy && !decodeCueAppearance(fields, cue)) return fail();
+        cue.text = fields["text"].toString();
+        cue.number = int(project.cues.size() + 1);
+        project.cues.append(std::move(cue));
+    }
+    output = std::move(project);
+    return true;
 }
 
 QByteArray ProjectFile::encode(const StudioProject &p, const QString &path) {
@@ -314,14 +353,20 @@ bool SrtFileHandler::load(const QString &path, QVector<SubtitleItem> &items, QSt
 bool SrtFileHandler::save(const QString &path, const QVector<SubtitleItem> &items, QString &error)
 {
     error.clear();
+    const QString invalidCueError = QStringLiteral("字幕時間或內容無效；內容不可為空或包含空白分隔行。");
     for (const auto &item : items) {
         if (!SubtitleTimePolicy::valid(item.startMs, item.endMs)
-            || item.text.trimmed().isEmpty() || item.text.contains('\r')
-            || item.text.split('\n').contains(QString())) {
-            error = QStringLiteral("字幕時間或內容無效；內容不可為空或包含空白分隔行。");
+            || item.text.trimmed().isEmpty() || item.text.contains('\r')) {
+            error = invalidCueError;
             return false;
         }
-        for (const auto &line : item.text.split('\n')) {
+        const auto lines = item.text.split('\n');
+        // 無字元的空行優先回報一般格式錯誤，僅含空白字元的行另有訊息。
+        if (lines.contains(QString())) {
+            error = invalidCueError;
+            return false;
+        }
+        for (const auto &line : lines) {
             if (line.trimmed().isEmpty()) {
                 error = QStringLiteral("字幕內容不可包含空白分隔行。");
                 return false;

@@ -1,8 +1,15 @@
-# 架構與資料流 — v2.3.0-beta
+# 開發者指南與架構 — v2.3.1-beta
 
-## v2.3.0-beta 模組整併架構（19 個 `.h/.cpp` + 6 個 `.ui`）
+## 從哪裡開始讀
 
-在不更動既有類別介面、訊號與 SSP Schema 2 資料語意的前提下，將原先分散的微型標頭與實作檔依領域高內聚整併為 9 組核心模組加獨立進入點 `main.cpp`：
+正式原始碼、CMake／qmake 專案及 Qt Designer 表單在 `SubtitleStudio/`。回歸測試與測試資料在 `SubtitleStudio/tests/`，使用指南、專案格式、版本與驗證紀錄在 `doc/`。
+
+1. 從 `main.cpp` 進入。`QApplication` 設定名稱與版本，顯示 `MainWindow` 後進入 Qt 事件迴圈。接著閱讀 `MainWindow` 建構子、`setupPlayer()` 與 `setupTimeline()`，了解表格、播放和時間軸的訊號接線。
+2. 讀 `SubtitleItem`、`SubtitleTrack`、`SubtitleTimePolicy` 和 `SubtitleLookup`，再看 `MainWindow::changeCues()` 如何用穩定字幕 ID 套用修改與復原。字幕時間採毫秒及半開區間 `[startMs, endMs)`。清單列號屬於檢視，選取與歷史以 ID 對應資料。
+3. 接著追 `MainWindow::syncPosition()`、`updatePreviews()` 和 `TimelineWidget::updateDrag()`。播放器位置驅動時間軸與表格高亮。影格 PTS 可驅動畫面字幕，播放位置與影格各有查找游標。時間軸以像素追蹤滑鼠，將拖曳提案換成毫秒後才交給主視窗。
+4. 最後讀 `SubtitleRenderer::layout()`、`ProjectFile::decode()` 和 `VideoExporter::processFinished()`。預覽與輸出共用以左上角為原點、高度 1080 的參考空間，依顯示長寬比換成 Widget 或輸出像素。專案解碼完整驗證後才更新呼叫端資料。影片輸出以字幕、軌道和設定的快照準備透明字幕影像，編碼後驗證容器、串流、時間及解碼，再提交檔案。
+
+## 主要模組
 
 | 模組 | 涵蓋職責（含整併來源） |
 | --- | --- |
@@ -16,6 +23,33 @@
 | `videoexporter.h/.cpp` | 非同步 FFmpeg／ffprobe 探測、來源身分驗證、編碼與原子提交 |
 | `mainwindow.h/.cpp` | 主視窗協調、文件／歷史堆疊（`QUndoStack`）、檢視層時間排序與跨區選取同步 |
 | 6 個 `.ui` 檔 | `mainwindow.ui`、`subtitlestyledialog.ui`、`subtitleplacementdialog.ui`、`exportvideodialog.ui`、`ffmpegconfigdialog.ui`、`shifttimedialog.ui`（完整保留供 Qt Designer 編輯） |
+
+## 重要訊號與資料流
+
+| 訊號 | 接收端與作用 |
+| --- | --- |
+| `QMediaPlayer::positionChanged` | `MainWindow::syncPosition()` 同步時間軸播放線、滑桿、字幕預覽與目前活動列。 |
+| `QVideoSink::videoFrameChanged`、`VideoPreviewWidget::framePresented` | 影格先進入 `VideoPreviewWidget` 的最新影格信箱。背景轉換的結果回到 GUI 執行緒時，會略過來源或世代已變的影格。Qt 6.5–6.7 的 RHI 影格仍在 GUI 執行緒轉換。主視窗收到已呈現影格通知後更新字幕。 |
+| `TimelineWidget::seekRequested` | `MainWindow::seek()` 呼叫播放器定位。播放線拖曳沿用既有節流計時器。 |
+| `TimelineWidget::cuePreviewRequested`、`cueEditRequested` | 前者更新暫時提案與預覽，後者只在放開有效拖曳時提交修改。表格選取及預覽手勢也透過穩定字幕 ID 協調。 |
+| `QUndoStack::indexChanged`、`cleanChanged` | `MainWindow` 更新文件修改狀態與介面。 |
+| `QProcess::finished`、`VideoExporter::finished` | `processFinished()` 推進外部工具階段。工作完成時，`MainWindow` 關閉進度對話框並回報結果。 |
+
+## v2.3.1-beta 的重構決策
+
+- `defaultCueEndMs()` 集中預設 2 秒與上限計算。清單、時間軸、播放查找及 SRT 共用 `subtitleTrackRanks()`，各自依用途決定排序與缺少軌道的處理方式。
+- `captionRowsAt()` 明確接收播放線、編輯預覽或輸出預覽的用途。只有拖曳區間改變字幕是否活動時才修改集合，避免觸發 Qt 隱式共享容器的分離。`SubtitleEditor::State::commit()` 以目前模型資料存放復原值，只把提案的外觀欄位用於重做。
+- `TimelineWidget::updateDrag()` 命名毫秒邊界與水平拖曳門檻。排列、吸附、裁邊與鎖軌仍各沿用原有條件。
+- `ProjectFile::decode()` 使用具名的 Schema、ID 和時間變數。讀取支援 SSP Schema 1 與 2，寫入沿用 Schema 2。`SrtFileHandler::save()` 共用單次切行結果並維持驗證訊息的順序。
+- `VideoExporter` 分出來源探測與輸出驗證，讓階段轉移、失敗和成功路徑容易對照。輸出驗證共用已解析的 ffprobe JSON，仍在提交前完成解碼與影格數檢查。
+
+## 待處理的技術債
+
+- 時間軸命中與吸附仍會掃描候選字幕。應先量測密集專案，再評估區間索引或候選快取。
+- 主視窗同時協調媒體、文件、選取與復原狀態。後續可評估拆分責任，並用媒體切換、取消輸出與全螢幕的回歸測試驗證訊號及物件生命週期。
+- 影片搬移後的自動搜尋與重新連結仍留待後續。不同 Qt／FFmpeg 後端、DPI 與非零 PTS 的相容性需實機驗證。
+
+## 歷史設計紀錄
 
 ## v2.2.0-beta GUI 重構與檢視層映射
 

@@ -59,8 +59,15 @@
 #include <utility>
 namespace {
 
-
-
+qint64 defaultCueEndMs(qint64 startMs, qint64 videoDurationMs)
+{
+    constexpr qint64 defaultDurationMs = 2000;
+    constexpr qint64 latestSrtTimeMs = SubtitleTimePolicy::limit - 1;
+    // 先限制開始時間再加上預設長度，避免極大的毫秒值溢位。
+    const qint64 boundedStartMs = qMin(startMs, latestSrtTimeMs);
+    const qint64 latestEndMs = qMin(videoDurationMs, latestSrtTimeMs);
+    return qMin(boundedStartMs + defaultDurationMs, latestEndMs);
+}
 
 // Callbacks own affected model values and stable IDs, never table-item pointers.
 class EditCommand final : public QUndoCommand {
@@ -395,9 +402,7 @@ QVector<int> MainWindow::sortedModelOrder() const
 {
     QVector<int> order(subtitles.size());
     for (int i = 0; i < subtitles.size(); ++i) order[i] = i;
-    QHash<quint64, int> trackRank;
-    trackRank.reserve(tracks.size());
-    for (int i = 0; i < tracks.size(); ++i) trackRank.insert(tracks[i].id, i);
+    const auto trackRank = subtitleTrackRanks(tracks);
     std::stable_sort(order.begin(), order.end(), [this, &trackRank](int a, int b) {
         const auto &ca = subtitles.at(a);
         const auto &cb = subtitles.at(b);
@@ -735,15 +740,17 @@ void MainWindow::addSubtitle()
     if (!videoReady()) return;
     SubtitleItem item;
     item.startMs = player->position();
-    if (item.startMs >= player->duration()) { timingStatus->setText(tr("播放位置已到影片結尾，無法新增字幕。")); return; }
-    item.endMs = qMin(qMin(item.startMs, SubtitleTimePolicy::limit-1) + 2000,
-                      qMin(player->duration(), SubtitleTimePolicy::limit-1));
-    if(!SubtitleTimePolicy::valid(item.startMs,item.endMs))return;
+    if (item.startMs >= player->duration()) {
+        timingStatus->setText(tr("播放位置已到影片結尾，無法新增字幕。"));
+        return;
+    }
+    item.endMs = defaultCueEndMs(item.startMs, player->duration());
+    if (!SubtitleTimePolicy::valid(item.startMs, item.endMs)) return;
     item.trackId = trackSelector ? trackSelector->currentData().toULongLong() : tracks.first().id;
     item.text = tr("新字幕");
-    if(!insertCue(item))return;
-    const int tRow = tableRowForCueId(subtitles.last().id);
-    if (tRow >= 0) ui->subtitleTable->setCurrentCell(tRow, 3);
+    if (!insertCue(item)) return;
+    const int tableRow = tableRowForCueId(subtitles.last().id);
+    if (tableRow >= 0) ui->subtitleTable->setCurrentCell(tableRow, 3);
 }
 
 void MainWindow::removeSubtitle()
@@ -1003,7 +1010,7 @@ void MainWindow::syncPosition(qint64 position)
     ui->playbackTime->setText(timeDisplay);
     if (fullscreenTimeLabel) fullscreenTimeLabel->setText(timeDisplay);
     updatePreviews(position);
-    const auto rows = captionRowsAt(position, false);
+    const auto rows = captionRowsAt(position, CaptionView::Playhead);
     int row = previewRow < 0 ? lookup.find(position) : -1;
     if (previewRow >= 0)
         for (int candidate : rows)
@@ -1036,12 +1043,21 @@ void MainWindow::syncPosition(qint64 position)
     }
 }
 
-QSet<int> MainWindow::captionRowsAt(qint64 position, bool forPreview)
+QSet<int> MainWindow::captionRowsAt(qint64 positionMs, CaptionView view)
 {
-    auto rows = forPreview ? lookup.findAll(position, frameCursor) : lookup.findAll(position);
-    if (previewRow >= 0 && previewRow < subtitles.size()) {
-        rows.remove(previewRow);
-        if (position >= dragStart && position < dragEnd) rows.insert(previewRow);
+    auto rows = view == CaptionView::Playhead ? lookup.findAll(positionMs)
+                                             : lookup.findAll(positionMs, frameCursor);
+    if (previewRow < 0 || previewRow >= subtitles.size()) return rows;
+
+    // 播放線與編輯預覽使用拖曳提案。純輸出預覽使用已提交的區間。
+    const auto &saved = subtitles.at(previewRow);
+    const bool useSavedTiming = view == CaptionView::OutputPreview;
+    const qint64 startMs = useSavedTiming ? saved.startMs : dragStart;
+    const qint64 endMs = useSavedTiming ? saved.endMs : dragEnd;
+    const bool activeInView = positionMs >= startMs && positionMs < endMs;
+    if (activeInView != rows.contains(previewRow)) {
+        if (activeInView) rows.insert(previewRow);
+        else rows.remove(previewRow);
     }
     return rows;
 }
@@ -1072,17 +1088,12 @@ void MainWindow::updatePreviews(qint64 position)
     const auto frozen = subtitleEditor ? subtitleEditor->previewTime() : -1;
     if (editing && frozen >= 0) position = frozen;
     else if (frame >= 0 && followsFrameTimestamp()) position = frame;
-    auto rows = captionRowsAt(position, true);
-    if (!editing && previewRow >= 0 && previewRow < subtitles.size()) {
-        const auto &saved = subtitles[previewRow];
-        rows.remove(previewRow);
-        if (position >= saved.startMs && position < saved.endMs) rows.insert(previewRow);
-    }
+    const auto rows = captionRowsAt(position, editing ? CaptionView::EditingPreview : CaptionView::OutputPreview);
     if (!previewDirty && previewRow < 0 && rows == previewRows) return;
     previewDirty = false;
     previewRows = rows;
 
-    QVector<int> ordered(rows.begin(), rows.end());
+    QVector<int> ordered(rows.cbegin(), rows.cend());
     std::sort(ordered.begin(), ordered.end(), [this,editing](int a, int b) {
         if (editing) return cueBefore(a, b);
         const auto &first = subtitles[a], &second = subtitles[b];
@@ -1408,12 +1419,11 @@ bool MainWindow::shiftTimes(qint64 delta, bool selectedOnly, QString &error)
         for (int i = 0; i < subtitles.size(); ++i) rows.insert(i);
     }
     if (rows.isEmpty()) { error = tr("作用範圍內沒有字幕。"); return false; }
-    constexpr qint64 limit = 3600000000000LL;
     for (int row : rows) {
         const auto &cue = subtitles[row];
         if (!trackEditable(cue.trackId)) { error = tr("範圍包含鎖定軌道，未平移字幕。"); return false; }
         if (!SubtitleTimePolicy::valid(cue.startMs,cue.endMs)
-            || delta < -cue.startMs || delta >= limit - cue.endMs
+            || delta < -cue.startMs || delta >= SubtitleTimePolicy::limit - cue.endMs
             || !SubtitleTimePolicy::editAllowed(cue.startMs+delta,cue.endMs+delta,cue.startMs,cue.endMs,videoReady()?player->duration():-1)) {
             error = tr("平移後時間無效：開始不得小於 0，時間不得超出 SRT 支援範圍或已載入影片長度。所有字幕均未修改。"); return false;
         }
@@ -1734,17 +1744,22 @@ bool MainWindow::importSrtFrom(const QString &path,bool replace,QString &error) 
     });return true;
 }
 
-bool MainWindow::exportSrtTo(const QString &path,QString &error) const {
-    if (VideoExporter::sameFile(path,videoPath) || VideoExporter::sameFile(path,currentPath)) {
+bool MainWindow::exportSrtTo(const QString &path, QString &error) const
+{
+    if (VideoExporter::sameFile(path, videoPath) || VideoExporter::sameFile(path, currentPath)) {
         error = tr("SRT 不可覆寫來源影片或目前專案。");
         return false;
     }
-    auto sorted=subtitles;QHash<quint64,int> rank;for(int i=0;i<tracks.size();++i)rank.insert(tracks[i].id,i);
-    std::stable_sort(sorted.begin(),sorted.end(),[&rank](const SubtitleItem &a,const SubtitleItem &b){
-        return std::make_tuple(a.startMs,rank.value(a.trackId),a.id)<std::make_tuple(b.startMs,rank.value(b.trackId),b.id);
+    auto sorted = subtitles;
+    const auto trackRank = subtitleTrackRanks(tracks);
+    // SRT 同起點字幕依軌道與 ID 排序，維持既有匯出順序。
+    std::stable_sort(sorted.begin(), sorted.end(), [&trackRank](const SubtitleItem &a, const SubtitleItem &b) {
+        return std::make_tuple(a.startMs, trackRank.value(a.trackId), a.id)
+             < std::make_tuple(b.startMs, trackRank.value(b.trackId), b.id);
     });
-    if(!SrtFileHandler::save(path,sorted,error))return false;
-    exportProtectedPaths.insert(QFileInfo(path).absoluteFilePath());return true;
+    if (!SrtFileHandler::save(path, sorted, error)) return false;
+    exportProtectedPaths.insert(QFileInfo(path).absoluteFilePath());
+    return true;
 }
 
 void MainWindow::applyVideoSource(const QString &path,qint64 position,bool resume) {
@@ -1844,18 +1859,19 @@ void MainWindow::editSubtitleById(quint64 id) {
         ui->subtitleTable->item(tRow,3)->setText(text);
 }
 
-void MainWindow::addSubtitleAt(qint64 time,quint64 track) {
-    if(!videoReady() || subtitleTrackIndex(tracks,track)<0 || time<0 || time>=player->duration())return;
-    const qint64 end=qMin(qMin(time,SubtitleTimePolicy::limit-1)+2000,
-                         qMin(player->duration(),SubtitleTimePolicy::limit-1));
-    if(!SubtitleTimePolicy::valid(time,end))return;
-    if(insertCue({int(subtitles.size())+1,time,end,tr("新字幕"),track})) {
-        const int tRow = tableRowForCueId(subtitles.last().id);
-        if (tRow >= 0) {
-            ui->subtitleTable->selectRow(tRow);
-            ui->subtitleTable->setCurrentCell(tRow,3);
-        }
-    }
+void MainWindow::addSubtitleAt(qint64 startMs, quint64 trackId)
+{
+    if (!videoReady() || subtitleTrackIndex(tracks, trackId) < 0
+        || startMs < 0 || startMs >= player->duration()) return;
+
+    const qint64 endMs = defaultCueEndMs(startMs, player->duration());
+    if (!SubtitleTimePolicy::valid(startMs, endMs)) return;
+    if (!insertCue({int(subtitles.size()) + 1, startMs, endMs, tr("新字幕"), trackId})) return;
+
+    const int tableRow = tableRowForCueId(subtitles.last().id);
+    if (tableRow < 0) return;
+    ui->subtitleTable->selectRow(tableRow);
+    ui->subtitleTable->setCurrentCell(tableRow, 3);
 }
 
 void MainWindow::copySubtitles(bool cut) {

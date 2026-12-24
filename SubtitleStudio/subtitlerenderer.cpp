@@ -270,9 +270,10 @@ void SubtitleRenderer::paint(QPainter &painter, const SubtitleLayout &layout, co
     painter.setRenderHint(QPainter::TextAntialiasing);
     painter.setRenderHint(QPainter::Antialiasing);
     enterReference(painter, layout, target);
+    const SubtitleStyle defaultStyle;
     for (auto it = layout.boxes.crbegin(); it != layout.boxes.crend(); ++it) {
         const auto &box = *it;
-        const auto style = box.caption.resolvedStyle.value_or(SubtitleStyle{});
+        const auto &style = box.caption.resolvedStyle ? *box.caption.resolvedStyle : defaultStyle;
         if (style.backgroundColor.alpha()) {
             painter.setPen(Qt::NoPen);
             painter.setBrush(style.backgroundColor);

@@ -1,3 +1,15 @@
+# SubtitleStudio 驗證紀錄
+
+## v2.3.1-beta 靜態檢查
+
+基準為 `v2.3.0-beta`（`9938140`）。本版只做靜態檢查，未執行編譯、建置、建置配置、應用程式、單元／整合／GUI 測試、效能基準或其他動態分析。
+
+- Serena MCP 啟用 SubtitleStudio 專案，利用符號搜尋與引用檢視主要模組。部分 C++ 引用查詢未回傳呼叫端，另以 `rg` 核對直接呼叫、Qt 訊號接線及測試原始碼。
+- 核對拖曳與播放的毫秒邊界、預覽影格世代、字幕 ID 與復原資料、SSP Schema 驗證、SRT 錯誤優先順序及輸出各階段的取消與提交順序。
+- 以既有 Qt Creator 編譯資料庫供 clangd 做語意檢查。主程式進入點、字幕模型、專案存取、渲染器、時間軸及影片輸出無錯誤或警告。影片預覽有一項 `<limits>` 未使用提示，程式確有以 `std::numeric_limits` 防止微秒運算溢位，因此保留標頭。主視窗及字幕編輯器缺少 `uic` 標頭，已人工檢視變更區域及引用，完整語意診斷仍受限。
+- 檢查 Git 差異、`git diff --check`、版本欄位及 Qt Designer XML。表單僅更新視窗標題版本字串。
+- 靜態檢閱 `project_tests.cpp`、`week1_tests.cpp`、`week2_tests.cpp`、`week3_tests.cpp`、`track_tests.cpp`、`undo_tests.cpp` 及 `export_tests.cpp` 的相關案例。執行時行為、真實 FFmpeg 輸出與效能幅度均待實測。
+
 # v1.5.3-beta 靜態檢查紀錄
 
 基準 v1.5.2-beta（4e3c040）。本版未編譯、建置、連結、執行 CMake configure、qmake、CTest、單元／GUI／效能測試或啟動應用程式，未安裝依賴。

@@ -98,7 +98,8 @@ private:
     QSet<int> activeRows, previewRows;
     bool previewDirty = true;
     SubtitleLookup::ActiveCursor frameCursor;
-    QSet<int> captionRowsAt(qint64 position, bool forPreview);
+    enum class CaptionView { Playhead, EditingPreview, OutputPreview };
+    QSet<int> captionRowsAt(qint64 positionMs, CaptionView view);
     bool cueBefore(int a, int b) const;
     bool followsFrameTimestamp() const;
     void updatePreviews(qint64 position);
@@ -110,7 +111,7 @@ private:
     void setupEditingActions();
     void editSubtitle();
     void editSubtitleById(quint64 id);
-    void addSubtitleAt(qint64 time, quint64 track);
+    void addSubtitleAt(qint64 startMs, quint64 trackId);
     void copySubtitles(bool cut = false);
     void refreshClipboard();
     qint64 clipboardEnd = 0;

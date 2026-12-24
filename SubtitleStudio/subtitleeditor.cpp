@@ -407,18 +407,19 @@ void SubtitleEditor::State::commit(const QString &label, const QVector<SubtitleI
 {
     if (before.size() != after.size()) return;
     QVector<SubtitleItem> changedBefore, changedAfter;
-    for (int i = 0; i < before.size(); ++i) {
-        const auto *current = cue(before[i].id);
-        if (!current || !w.trackEditable(current->trackId) || !sameAppearance(*current, before[i])) return;
-        if (!sameAppearance(before[i], after[i])) {
-            changedBefore.append(before[i]);
-            auto value = *current;
-            value.placement = after[i].placement;
-            value.styleOverride = after[i].styleOverride;
-            changedAfter.append(value);
-            // Preserve any unrelated model fields from the current cue.
-            changedBefore.last() = *current;
-        }
+    for (qsizetype i = 0; i < before.size(); ++i) {
+        const auto &original = before[i];
+        const auto &proposed = after[i];
+        const auto *current = cue(original.id);
+        if (!current || !w.trackEditable(current->trackId) || !sameAppearance(*current, original)) return;
+        if (sameAppearance(original, proposed)) continue;
+
+        // 復原與重做都從目前模型取值，保留手勢期間可能更新的文字與時間。
+        changedBefore.append(*current);
+        auto updated = *current;
+        updated.placement = proposed.placement;
+        updated.styleOverride = proposed.styleOverride;
+        changedAfter.append(std::move(updated));
     }
     if (!changedAfter.isEmpty()) w.changeCues(label, changedBefore, changedAfter);
 }
@@ -1269,10 +1270,11 @@ QVector<SubtitleItem> SubtitleEditor::State::moveItems(const QVector<PositionedC
                                                       const QPointF &delta, const QSizeF &reference) const
 {
     QVector<SubtitleItem> result;
+    result.reserve(items.size());
     for (const auto &item : items) {
         auto changed = item.cue;
         changed.placement = atBox(item.initial, item.box.translated(delta), reference);
-        result.append(changed);
+        result.append(std::move(changed));
     }
     return result;
 }

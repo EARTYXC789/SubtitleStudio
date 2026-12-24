@@ -1,6 +1,5 @@
 #include <QStorageInfo>
 #include <cstdio>
-#include <QJsonParseError>
 #include <QtGlobal>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -147,57 +146,95 @@ double probeRatio(const QJsonValue &value)
     const auto numerator = parts[0].toInt(), denominator = parts[1].toInt();
     return numerator > 0 && denominator > 0 ? double(numerator) / denominator : 0;
 }
-}
 
-bool VideoExporter::parseProbe(const QByteArray &bytes, ExportMediaInfo &output, QString &error,
-                               ExportVideoTrack track) {
-    error.clear();QJsonParseError parse;
-    const auto doc=QJsonDocument::fromJson(bytes,&parse);
-    if(parse.error!=QJsonParseError::NoError || !doc.isObject()){error="ffprobe 回傳無效 JSON";return false;}
+bool parseProbeDocument(const QJsonDocument &document, ExportMediaInfo &output, QString &error,
+                        const ExportVideoTrack &track)
+{
+    error.clear();
+    if (!document.isObject()) {
+        error = "ffprobe 回傳無效 JSON";
+        return false;
+    }
     ExportMediaInfo info;
-    const auto root=doc.object();
+    const auto root = document.object();
     const auto streams = root["streams"].toArray();
     const int videoStream = videoStreamFor(streams, track);
-    for(const auto &value:streams) {
-        const auto stream=value.toObject();const auto type=stream["codec_type"].toString();
-        const int index=stream["index"].toInt(-1);if(index<0)continue;
-        if(type=="audio" && stream["sample_rate"].toString().toInt()>0 && stream["channels"].toInt()>0) {
-            info.audioStreams<<index;
-            ExportAudioInfo audio;audio.index=index;
-            const auto tags=stream["tags"].toObject();audio.language=tags["language"].toString();audio.title=tags["title"].toString();
+    for (const auto &value : streams) {
+        const auto stream = value.toObject();
+        const auto type = stream["codec_type"].toString();
+        const int index = stream["index"].toInt(-1);
+        if (index < 0) continue;
+        if (type == "audio" && stream["sample_rate"].toString().toInt() > 0 && stream["channels"].toInt() > 0) {
+            info.audioStreams.append(index);
+            ExportAudioInfo audio;
+            audio.index = index;
+            const auto tags = stream["tags"].toObject();
+            audio.language = tags["language"].toString();
+            audio.title = tags["title"].toString();
             audio.hasStart = readTime(stream, "start_time", "start_pts", false, audio.start);
             audio.hasDuration = readTime(stream, "duration", "duration_ts", true, audio.duration);
-            info.audioDetails<<audio;
+            info.audioDetails.append(audio);
         }
-        if(type!="video" || index!=videoStream)continue;
-        int width=stream["width"].toInt(),height=stream["height"].toInt();
+        if (type != "video" || index != videoStream) continue;
+        int width = stream["width"].toInt();
+        int height = stream["height"].toInt();
         const double sar = probeRatio(stream["sample_aspect_ratio"]);
         double aspect = probeRatio(stream["display_aspect_ratio"]);
         if (aspect <= 0) aspect = double(width) * (sar > 0 ? sar : 1) / height;
-        double rotation=stream["tags"].toObject()["rotate"].toString().toDouble();
+        double rotation = stream["tags"].toObject()["rotate"].toString().toDouble();
         for (const auto &entry : stream["side_data_list"].toArray()) {
             const auto side = entry.toObject();
             if (side.contains("rotation")) rotation = side["rotation"].toDouble();
             if (side["displaymatrix"].isString()) info.displayMatrix = side["displaymatrix"].toString();
         }
-        if(!std::isfinite(rotation) || std::abs(rotation)>360000){error="無效旋轉資訊";return false;}
-        const int angle=(qRound(rotation)%360+360)%360;
-        if(angle%90!=0 || std::abs(rotation - qRound(rotation)) > 0.01){error="暫不支援非直角旋轉影片";return false;}
+        if (!std::isfinite(rotation) || std::abs(rotation) > 360000) {
+            error = "無效旋轉資訊";
+            return false;
+        }
+        const int roundedAngle = qRound(rotation);
+        const int angle = (roundedAngle % 360 + 360) % 360;
+        if (angle % 90 != 0 || std::abs(rotation - roundedAngle) > 0.01) {
+            error = "暫不支援非直角旋轉影片";
+            return false;
+        }
         info.rotation = angle;
-        if(angle==90 || angle==270){std::swap(width,height);aspect=1/aspect;}
-        if(!std::isfinite(aspect) || aspect < 1.0 / 32768 || aspect > 32768){error="無效影片長寬比";return false;}
-        info.resolution={width+(width%2),height+(height%2)};info.displayAspect=aspect;info.videoStream=index;
-        const auto base = stream["time_base"].toString().split('/');
-        if (base.size() == 2 && base[0].toInt() > 0 && base[1].toInt() > 0)
-            info.videoTimeBase = QStringLiteral("%1:%2").arg(base[0].toInt()).arg(base[1].toInt());
+        if (angle == 90 || angle == 270) {
+            std::swap(width, height);
+            aspect = 1 / aspect;
+        }
+        if (!std::isfinite(aspect) || aspect < 1.0 / 32768 || aspect > 32768) {
+            error = "無效影片長寬比";
+            return false;
+        }
+        info.resolution = {width + (width % 2), height + (height % 2)};
+        info.displayAspect = aspect;
+        info.videoStream = index;
+        const auto timeBase = stream["time_base"].toString().split('/');
+        if (timeBase.size() == 2) {
+            const int numerator = timeBase[0].toInt();
+            const int denominator = timeBase[1].toInt();
+            if (numerator > 0 && denominator > 0)
+                info.videoTimeBase = QStringLiteral("%1:%2").arg(numerator).arg(denominator);
+        }
         info.hasVideoStart = readTime(stream, "start_time", "start_pts", false, info.videoStart);
         info.hasVideoDuration = readTime(stream, "duration", "duration_ts", true, info.duration);
     }
-    if(info.videoStream<0){error="無法確認預覽對應唯一影片流。請使用單一影片流的來源；封面圖片不作為影片。";return false;}
+    if (info.videoStream < 0) {
+        error = "無法確認預覽對應唯一影片流。請使用單一影片流的來源；封面圖片不作為影片。";
+        return false;
+    }
     const auto format = root["format"].toObject();
     readTime(format, "duration", nullptr, true, info.containerDuration);
     info.hasOrigin = readTime(format, "start_time", nullptr, false, info.origin, &info.originUs);
-    output=info;return true;
+    output = info;
+    return true;
+}
+}
+
+bool VideoExporter::parseProbe(const QByteArray &bytes, ExportMediaInfo &output, QString &error,
+                               ExportVideoTrack track)
+{
+    return parseProbeDocument(QJsonDocument::fromJson(bytes), output, error, track);
 }
 QStringList VideoExporter::arguments(const ExportSettings &s, const QString &output, bool hasOverlay) {
     // Input clocks share media-relative zero. Overlay frames carry millisecond
@@ -265,70 +302,166 @@ void VideoExporter::consumeOutput() {
     }
     if(pending.size()>65536)pending.clear();
 }
-void VideoExporter::processFinished(int code,QProcess::ExitStatus exitStatus) {
-    watchdog->stop();if(!active)return;
-    consumeOutput();diagnostics+=process.readAllStandardError();
-    if(cancelled){complete(false,"已取消輸出");return;}
-    if(code!=0 || exitStatus!=QProcess::NormalExit){complete(false,"外部工具失敗（檢查影片、空間及權限）：\n"+QString::fromUtf8(diagnostics));return;}
-    if (!sourceUnchanged()) { complete(false,"來源影片已變更，請重新探測及確認音軌"); return; }
-    if(stage==Stage::SourceProbe){
-        ExportMediaInfo media;QString error;
-        if(!parseProbe(capabilities,media,error,settings.previewTrack)){complete(false,error);return;}
-        media.source = probedSource;
-        if (inspectionOnly) {
-            sourceMedia = media;
-            complete(true, {});
+void VideoExporter::processFinished(int code, QProcess::ExitStatus exitStatus)
+{
+    watchdog->stop();
+    if (!active) return;
+    consumeOutput();
+    diagnostics += process.readAllStandardError();
+    if (cancelled) {
+        complete(false, "已取消輸出");
+        return;
+    }
+    if (code != 0 || exitStatus != QProcess::NormalExit) {
+        complete(false, "外部工具失敗（檢查影片、空間及權限）：\n" + QString::fromUtf8(diagnostics));
+        return;
+    }
+    if (!sourceUnchanged()) {
+        complete(false, "來源影片已變更，請重新探測及確認音軌");
+        return;
+    }
+
+    switch (stage) {
+    case Stage::SourceProbe:
+        finishSourceProbe();
+        return;
+    case Stage::Encoders:
+        if (!capabilities.contains("libx264") || (settings.audioStream >= 0 && !capabilities.contains(" aac "))) {
+            complete(false, "FFmpeg 缺少 libx264 或 AAC 編碼器");
             return;
         }
-        if (!media.matchesSourceVideo(settings.confirmedMedia)) {
-            complete(false, "影片流、音軌或時間基準已變更，請重新讀取來源資訊後再輸出");
+        stage = Stage::Filters;
+        launch({"-hide_banner", "-filters"});
+        return;
+    case Stage::Filters:
+        if (!capabilities.contains(" overlay ") || !capabilities.contains(" format ")
+            || !capabilities.contains(" pad ") || !capabilities.contains(" setdar ")) {
+            complete(false, "FFmpeg 缺少 overlay、format、pad 或 setdar 濾鏡");
             return;
         }
-        sourceMedia = media;
-        settings.resolution = media.resolution;
-        settings.displayAspect = media.displayAspect;
-        settings.videoStream = media.videoStream;
-        settings.videoTimeBase = media.videoTimeBase;
-        // Only the video stream can bound caption intervals. The container is a progress estimate.
-        settings.videoEnd = media.hasVideoDuration && media.hasVideoStart && media.hasOrigin
-                          ? qMax(qint64(0), media.videoStart - media.origin + media.duration) : 0;
-        if (media.containerDuration > 0) settings.duration = media.containerDuration;
-        else if (settings.duration <= 0) settings.duration = settings.videoEnd;
-        settings.audioStream = -1;
-        if (settings.selectedAudioStream >= 0) {
-            if (!media.audioStreams.contains(settings.selectedAudioStream)) {
-                complete(false,"選取的音訊 stream index 不存在或無效，請重新讀取音軌");
-                return;
-            }
-            settings.audioStream = settings.selectedAudioStream;
-        } else if (settings.selectedAudioStream == -1 && !media.audioStreams.isEmpty()) {
-            settings.audioStream = media.audioStreams.first();
-        }
-        reportProgress(3);
-        stage=Stage::Encoders;emit statusChanged("檢查 FFmpeg…");launch({"-hide_banner","-encoders"});return;
-    }
-    if(stage==Stage::Encoders){if(!capabilities.contains("libx264") || (settings.audioStream>=0 && !capabilities.contains(" aac "))){complete(false,"FFmpeg 缺少 libx264 或 AAC 編碼器");return;}stage=Stage::Filters;launch({"-hide_banner","-filters"});return;}
-    if(stage==Stage::Filters){if(!capabilities.contains(" overlay ") || !capabilities.contains(" format ") || !capabilities.contains(" pad ") || !capabilities.contains(" setdar ")){complete(false,"FFmpeg 缺少 overlay、format、pad 或 setdar 濾鏡");return;}reportProgress(5);prepareSubtitles();return;}
-    if(stage==Stage::Encoding){encodedFrames=processFrames;stage=Stage::OutputProbe;emit statusChanged("驗證容器與串流資訊（完整讀取在解碼階段進行）…");reportProgress(76);launch({"-v","error","-show_streams","-show_format","-of","json",tempOutput});return;}
-    if(stage==Stage::OutputProbe){
-        ExportMediaInfo media;QString error;
-        const auto root=QJsonDocument::fromJson(capabilities).object();const auto format=root["format"].toObject()["format_name"].toString();
-        if(!diagnostics.trimmed().isEmpty() || !parseProbe(capabilities,media,error) || !format.split(',').contains("mp4") || media.resolution!=settings.resolution || (sourceMedia.hasVideoDuration && (!media.hasVideoDuration || qAbs(media.duration-sourceMedia.duration)>qMax(qint64(500),sourceMedia.duration/10000))) || (settings.audioStream>=0 && media.audioStreams.isEmpty())) {complete(false,"輸出影片容器、串流或時長驗證失敗："+error+QString::fromUtf8(diagnostics));return;}
-        bool validVideo=false;for(const auto &v:root["streams"].toArray()){auto stream=v.toObject();if(stream["index"].toInt(-1)==media.videoStream)validVideo= stream["codec_name"]=="h264" && stream["pix_fmt"]=="yuv420p";if(stream["codec_type"]=="audio" && stream["codec_name"]!="aac"){complete(false,"輸出音訊編碼驗證失敗");return;}}
-        if(settings.audioStream<0 && !media.audioStreams.isEmpty()){complete(false,"靜音輸出包含非預期音訊");return;}
-        if(std::abs(media.displayAspect-settings.displayAspect)>settings.displayAspect*0.005){complete(false,"輸出長寬比驗證失敗");return;}
-        if(!validVideo){complete(false,"輸出影片編碼或像素格式無效");return;}
-        const auto timing=timingError(sourceMedia,media,settings.audioStream);
-        if(!timing.isEmpty()){complete(false,timing);return;}
-        stage=Stage::Decode;emit statusChanged("完整解碼驗證中，可取消；進度依已解碼時間計算…");reportProgress(80);launch({"-abort_on","empty_output+empty_output_stream","-progress","pipe:1","-nostats","-v","error","-xerror","-nostdin","-i",tempOutput,"-map","0:V:0","-map","0:a?","-fps_mode:v:0","passthrough","-enc_time_base:v:0",settings.videoTimeBase,"-f","null","-"});return;
-    }
-    if (stage == Stage::Decode) {
+        reportProgress(5);
+        prepareSubtitles();
+        return;
+    case Stage::Encoding:
+        encodedFrames = processFrames;
+        stage = Stage::OutputProbe;
+        emit statusChanged("驗證容器與串流資訊（完整讀取在解碼階段進行）…");
+        reportProgress(76);
+        launch({"-v", "error", "-show_streams", "-show_format", "-of", "json", tempOutput});
+        return;
+    case Stage::OutputProbe:
+        finishOutputProbe();
+        return;
+    case Stage::Decode:
         if (!diagnostics.trimmed().isEmpty() || encodedFrames <= 0 || processFrames != encodedFrames) {
-            complete(false,"輸出影片完整解碼或影格數驗證失敗："+QString::fromUtf8(diagnostics));
+            complete(false, "輸出影片完整解碼或影格數驗證失敗：" + QString::fromUtf8(diagnostics));
             return;
         }
         commitOutput();
+        return;
+    case Stage::Subtitles:
+    case Stage::Commit:
+        // 這兩個階段由字幕工作執行緒或檔案提交完成，沒有對應的程序轉移。
+        return;
     }
+}
+
+void VideoExporter::finishSourceProbe()
+{
+    ExportMediaInfo media;
+    QString error;
+    if (!parseProbe(capabilities, media, error, settings.previewTrack)) {
+        complete(false, error);
+        return;
+    }
+    media.source = probedSource;
+    if (inspectionOnly) {
+        sourceMedia = media;
+        complete(true, {});
+        return;
+    }
+    if (!media.matchesSourceVideo(settings.confirmedMedia)) {
+        complete(false, "影片流、音軌或時間基準已變更，請重新讀取來源資訊後再輸出");
+        return;
+    }
+    sourceMedia = media;
+    settings.resolution = media.resolution;
+    settings.displayAspect = media.displayAspect;
+    settings.videoStream = media.videoStream;
+    settings.videoTimeBase = media.videoTimeBase;
+    // 只有影片流的時間能限定字幕區間。容器時長用於估算進度。
+    settings.videoEnd = media.hasVideoDuration && media.hasVideoStart && media.hasOrigin
+        ? qMax(qint64(0), media.videoStart - media.origin + media.duration) : 0;
+    if (media.containerDuration > 0) settings.duration = media.containerDuration;
+    else if (settings.duration <= 0) settings.duration = settings.videoEnd;
+
+    settings.audioStream = -1;
+    if (settings.selectedAudioStream >= 0) {
+        if (!media.audioStreams.contains(settings.selectedAudioStream)) {
+            complete(false, "選取的音訊 stream index 不存在或無效，請重新讀取音軌");
+            return;
+        }
+        settings.audioStream = settings.selectedAudioStream;
+    } else if (settings.selectedAudioStream == -1 && !media.audioStreams.isEmpty()) {
+        settings.audioStream = media.audioStreams.first();
+    }
+    reportProgress(3);
+    stage = Stage::Encoders;
+    emit statusChanged("檢查 FFmpeg…");
+    launch({"-hide_banner", "-encoders"});
+}
+
+void VideoExporter::finishOutputProbe()
+{
+    const auto document = QJsonDocument::fromJson(capabilities);
+    const auto root = document.object();
+    const auto format = root["format"].toObject()["format_name"].toString();
+    const qint64 durationToleranceMs = qMax(qint64(500), sourceMedia.duration / 10000);
+    ExportMediaInfo media;
+    QString error;
+    if (!diagnostics.trimmed().isEmpty() || !parseProbeDocument(document, media, error, {})
+        || !format.split(',').contains("mp4") || media.resolution != settings.resolution
+        || (sourceMedia.hasVideoDuration
+            && (!media.hasVideoDuration || qAbs(media.duration - sourceMedia.duration) > durationToleranceMs))
+        || (settings.audioStream >= 0 && media.audioStreams.isEmpty())) {
+        complete(false, "輸出影片容器、串流或時長驗證失敗：" + error + QString::fromUtf8(diagnostics));
+        return;
+    }
+
+    bool validVideo = false;
+    for (const auto &value : root["streams"].toArray()) {
+        const auto stream = value.toObject();
+        if (stream["index"].toInt(-1) == media.videoStream)
+            validVideo = stream["codec_name"] == "h264" && stream["pix_fmt"] == "yuv420p";
+        if (stream["codec_type"] == "audio" && stream["codec_name"] != "aac") {
+            complete(false, "輸出音訊編碼驗證失敗");
+            return;
+        }
+    }
+    if (settings.audioStream < 0 && !media.audioStreams.isEmpty()) {
+        complete(false, "靜音輸出包含非預期音訊");
+        return;
+    }
+    if (std::abs(media.displayAspect - settings.displayAspect) > settings.displayAspect * 0.005) {
+        complete(false, "輸出長寬比驗證失敗");
+        return;
+    }
+    if (!validVideo) {
+        complete(false, "輸出影片編碼或像素格式無效");
+        return;
+    }
+    const auto timing = timingError(sourceMedia, media, settings.audioStream);
+    if (!timing.isEmpty()) {
+        complete(false, timing);
+        return;
+    }
+
+    stage = Stage::Decode;
+    emit statusChanged("完整解碼驗證中，可取消；進度依已解碼時間計算…");
+    reportProgress(80);
+    launch({"-abort_on", "empty_output+empty_output_stream", "-progress", "pipe:1", "-nostats", "-v", "error",
+            "-xerror", "-nostdin", "-i", tempOutput, "-map", "0:V:0", "-map", "0:a?", "-fps_mode:v:0",
+            "passthrough", "-enc_time_base:v:0", settings.videoTimeBase, "-f", "null", "-"});
 }
 QString VideoExporter::fileIdentity(const QString &path) {
 #ifdef Q_OS_WIN

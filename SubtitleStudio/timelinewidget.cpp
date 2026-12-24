@@ -38,14 +38,18 @@ void TimelineWidget::setMedia(bool enabled, const QString &name) {
     if (!enabled || name != videoName) cancelDrag();
     seeking = enabled; videoName = name; viewport()->update();
 }
-void TimelineWidget::dataChanged() {
+void TimelineWidget::dataChanged()
+{
     if (mode != Idle) cancelDrag();
-    QHash<quint64,int> ranks;
-    if (tracks) for (int i=0;i<tracks->size();++i) ranks.insert((*tracks)[i].id,i);
+    const auto ranks = tracks ? subtitleTrackRanks(*tracks) : QHash<quint64, int>{};
     lanes.resize(items->size());
-    for (int i=0;i<items->size();++i) lanes[i] = ranks.value((*items)[i].trackId,0);
-    laneCount = tracks ? qMax(1,int(tracks->size())) : 1;
-    visibleRowsDirty = true; updateRanges(); viewport()->update();
+    for (int row = 0; row < items->size(); ++row) {
+        lanes[row] = ranks.value(items->at(row).trackId, 0);
+    }
+    laneCount = tracks ? qMax(1, int(tracks->size())) : 1;
+    visibleRowsDirty = true;
+    updateRanges();
+    viewport()->update();
 }
 void TimelineWidget::setDuration(qint64 value) { duration = qMax(qint64(0),value); updateRanges(); viewport()->update(); }
 void TimelineWidget::setPosition(qint64 value) {
@@ -229,38 +233,65 @@ qint64 TimelineWidget::snapDelta(qint64 start,qint64 end,bool both) const {
     for(auto edge:{start,both?end:start}) { auto t=qMax(qint64(0),edge/minor*minor);consider(t);consider(t+minor); }
     return best<=8*scale?result:0;
 }
-void TimelineWidget::updateDrag() {
-    if(mode==Idle)return;
-    if(mode==Playhead) {
-        const auto target=targetAt(pointer.x());setPosition(target);emit previewRequested(target);
+void TimelineWidget::updateDrag()
+{
+    if (mode == Idle) return;
+    if (mode == Playhead) {
+        const qint64 targetMs = targetAt(pointer.x());
+        setPosition(targetMs);
+        emit previewRequested(targetMs);
         if (mode == Playhead) {
-            pendingSeek = target;
+            pendingSeek = targetMs;
             flushSeek();
         }
         return;
     }
-    if(!moved && (pointer-pressPoint).manhattanLength()<QApplication::startDragDistance())return;
-    moved=true;edgeTimer->start();
-    if(qAbs(pointer.x()-pressPoint.x())>=QApplication::startDragDistance())horizontalDrag=true;
-    qint64 delta=horizontalDrag?rawTimeAt(pointer.x())-pressTime:0;
-    previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
-    const qint64 limit=!videoName.isEmpty()?qMin(SubtitleTimePolicy::limit-1,qMax(duration,original.endMs)):SubtitleTimePolicy::limit-1;
-    if(mode==MoveCue) {
-        const auto length=original.endMs-original.startMs;
-        if(horizontalDrag) {
-            if(length>limit){validEdit=false;viewport()->update();return;}
-            previewStart=qBound(qint64(0),original.startMs+delta,limit-length);
-            previewStart=qBound(qint64(0),previewStart+snapDelta(previewStart,previewStart+length,true),limit-length);previewEnd=previewStart+length;
+    const int dragThreshold = QApplication::startDragDistance();
+    if (!moved && (pointer - pressPoint).manhattanLength() < dragThreshold) return;
+    moved = true;
+    edgeTimer->start();
+    if (qAbs(pointer.x() - pressPoint.x()) >= dragThreshold) horizontalDrag = true;
+
+    const qint64 deltaMs = horizontalDrag ? rawTimeAt(pointer.x()) - pressTime : 0;
+    previewStart = original.startMs;
+    previewEnd = original.endMs;
+    previewTrack = original.trackId;
+    const bool hasMedia = !videoName.isEmpty();
+    const qint64 lastSrtTimeMs = SubtitleTimePolicy::limit - 1;
+    const qint64 lastEditTimeMs = hasMedia ? qMin(lastSrtTimeMs, qMax(duration, original.endMs)) : lastSrtTimeMs;
+
+    // 只有水平拖曳超過門檻才調整時間。垂直移動仍可切換軌道。
+    if (mode == MoveCue) {
+        if (horizontalDrag) {
+            const qint64 cueDurationMs = original.endMs - original.startMs;
+            if (cueDurationMs > lastEditTimeMs) {
+                validEdit = false;
+                viewport()->update();
+                return;
+            }
+            const qint64 latestStartMs = lastEditTimeMs - cueDurationMs;
+            previewStart = qBound(qint64(0), original.startMs + deltaMs, latestStartMs);
+            const qint64 snapMs = snapDelta(previewStart, previewStart + cueDurationMs, true);
+            previewStart = qBound(qint64(0), previewStart + snapMs, latestStartMs);
+            previewEnd = previewStart + cueDurationMs;
         }
-        if(tracks) { int lane=qBound(0,(pointer.y()-32+verticalScrollBar()->value())/34,int(tracks->size())-1);previewTrack=(*tracks)[lane].id; }
-    } else if(mode==TrimStart && horizontalDrag) {
-        previewStart=qBound(qint64(0),original.startMs+delta,qMax(qint64(0),qMin(limit,original.endMs-1)));
-        previewStart=qBound(qint64(0),previewStart+snapDelta(previewStart,previewStart,false),qMax(qint64(0),qMin(limit,original.endMs-1)));
-    } else if(mode==TrimEnd && horizontalDrag) {
-        previewEnd=qBound(original.startMs+1,original.endMs+delta,qMax(original.startMs+1,limit));
-        previewEnd=qBound(original.startMs+1,previewEnd+snapDelta(previewEnd,previewEnd,false),qMax(original.startMs+1,limit));
+        if (tracks && !tracks->isEmpty()) {
+            const int lane = qBound(0, (pointer.y() - 32 + verticalScrollBar()->value()) / 34,
+                                    int(tracks->size()) - 1);
+            previewTrack = tracks->at(lane).id;
+        }
+    } else if (mode == TrimStart && horizontalDrag) {
+        const qint64 latestStartMs = qMax(qint64(0), qMin(lastEditTimeMs, original.endMs - 1));
+        previewStart = qBound(qint64(0), original.startMs + deltaMs, latestStartMs);
+        previewStart = qBound(qint64(0), previewStart + snapDelta(previewStart, previewStart, false), latestStartMs);
+    } else if (mode == TrimEnd && horizontalDrag) {
+        const qint64 earliestEndMs = original.startMs + 1;
+        const qint64 latestEndMs = qMax(earliestEndMs, lastEditTimeMs);
+        previewEnd = qBound(earliestEndMs, original.endMs + deltaMs, latestEndMs);
+        previewEnd = qBound(earliestEndMs, previewEnd + snapDelta(previewEnd, previewEnd, false), latestEndMs);
     }
-    validEdit=SubtitleTimePolicy::editAllowed(previewStart,previewEnd,original.startMs,original.endMs,!videoName.isEmpty()?duration:-1);
+    validEdit = SubtitleTimePolicy::editAllowed(previewStart, previewEnd, original.startMs,
+                                               original.endMs, hasMedia ? duration : -1);
     const int destination = tracks ? subtitleTrackIndex(*tracks, previewTrack) : -1;
     if (destination >= 0 && (*tracks)[destination].locked) {
         validEdit = false;
@@ -268,7 +299,8 @@ void TimelineWidget::updateDrag() {
         previewEnd = original.endMs;
         previewTrack = original.trackId;
     }
-    emit cuePreviewRequested(original.id,previewStart,previewEnd,previewTrack);viewport()->update();
+    emit cuePreviewRequested(original.id, previewStart, previewEnd, previewTrack);
+    viewport()->update();
 }
 void TimelineWidget::mouseMoveEvent(QMouseEvent *e) {
     pointer=e->pos();

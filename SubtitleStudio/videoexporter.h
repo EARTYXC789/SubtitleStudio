@@ -131,6 +131,8 @@ private:
     bool targetUnchanged() const;
     void prepareSubtitles();
     void processFinished(int, QProcess::ExitStatus);
+    void finishSourceProbe();
+    void finishOutputProbe();
     enum class CommitMode { Automatic, AtomicReplace, SaveFile };
     void commitOutput(CommitMode mode = CommitMode::Automatic);
     bool sourceUnchanged() const;

@@ -75,7 +75,7 @@ Presentation presentationImage(const QVideoFrame &frame)
     }
     if (frame.mirrored()) image = image.mirrored(true, false);
 #endif
-    return {image, double(visible.width()) / visible.height(), frame.startTime()};
+    return {std::move(image), double(visible.width()) / visible.height(), frame.startTime()};
 }
 }
 
@@ -168,7 +168,8 @@ void VideoPreviewWidget::consumeFrame()
     }
 #endif
     converting = true;
-    QMetaObject::invokeMethod(worker, [this, mailbox = queue, generation, frame] {
+    // 影格從信箱移出後交給轉換執行緒，回到 GUI 執行緒才檢查來源與世代。
+    QMetaObject::invokeMethod(worker, [this, mailbox = queue, generation, frame = std::move(frame)] {
         auto converted = presentationImage(frame);
         QMetaObject::invokeMethod(this, [this, mailbox, generation, converted = std::move(converted)]() mutable {
             converting = false;

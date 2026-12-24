@@ -140,6 +140,16 @@ bool SubtitleItem::parseTime(const QString &text, qint64 &ms)
     return true;
 }
 
+QHash<quint64, int> subtitleTrackRanks(const QVector<SubtitleTrack> &tracks)
+{
+    QHash<quint64, int> ranks;
+    ranks.reserve(tracks.size());
+    for (int rank = 0; rank < tracks.size(); ++rank) {
+        ranks.insert(tracks.at(rank).id, rank);
+    }
+    return ranks;
+}
+
 bool subtitlePriorityBefore(int trackA, qint64 startA, int rowA, int trackB, qint64 startB, int rowB)
 {
     if (trackA != trackB) return trackA < trackB;
@@ -158,8 +168,7 @@ void SubtitleLookup::rebuild(const QVector<SubtitleItem> &items, const QVector<S
     std::sort(allEvents.begin(), allEvents.end(), [](const ActiveEvent &a, const ActiveEvent &b) {
         return std::make_tuple(a.time, a.start, a.row) < std::make_tuple(b.time, b.start, b.row);
     });
-    QHash<quint64, int> ranks;
-    for (int i = 0; i < tracks.size(); ++i) ranks.insert(tracks[i].id, i);
+    const auto ranks = subtitleTrackRanks(tracks);
     std::set<std::tuple<int, qint64, int>> active;
     segments.clear();
     cursor = -1;

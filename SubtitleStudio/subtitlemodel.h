@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QFont>
+#include <QHash>
 #include <QMap>
 #include <QSet>
 #include <QString>
@@ -10,8 +11,8 @@
 #include <QtGlobal>
 
 namespace StudioVersion {
-inline constexpr const char *number = "2.3.0";
-inline constexpr const char *display = "v2.3.0-beta";
+inline constexpr const char *number = "2.3.1";
+inline constexpr const char *display = "v2.3.1-beta";
 }
 
 // Stable across project reloads and track reordering, without a schema field.
@@ -115,6 +116,8 @@ inline int subtitleTrackIndex(const QVector<SubtitleTrack> &tracks, quint64 id) 
     for (int i = 0; i < tracks.size(); ++i) if (tracks[i].id == id) return i;
     return -1;
 }
+
+QHash<quint64, int> subtitleTrackRanks(const QVector<SubtitleTrack> &tracks);
 
 inline bool subtitleTrackNameValid(const QVector<SubtitleTrack> &tracks,
                                    const QString &name, quint64 except = 0, bool preserveLegacyNames = false) {

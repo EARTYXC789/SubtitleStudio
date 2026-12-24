@@ -1,9 +1,10 @@
-# Subtitle Studio — v2.3.0-beta
+# Subtitle Studio — v2.3.1-beta
 
 Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑灰無縫 FILL 工作區與傳統選單列。可在影片預覽中選取、拖曳定位、調整字級與換行範圍，也能從字幕清單滑出快捷樣式列，或透過清單與時間軸複選後批次修改樣式、調整位置、對齊與等距分布。
 
 ## 目前版本
 
+- **程式碼品質改善（v2.3.1-beta）**：共用字幕時間與軌道查表邏輯，整理拖曳、預覽、專案解碼與影片輸出流程。本版僅做靜態檢查。 [驗證紀錄](doc/verification/TEST_REPORT.md#v231-beta-靜態檢查)
 - **黑灰無縫 FILL 工作區與傳統選單列**：整合純中性黑灰主題（`studiotheme`）與多 DPI 向量圖示（`studioicons`），面板以 0px 邊距填滿視窗；保留「檔案・編輯・字幕・軌道」傳統選單列與全部既有快捷鍵。
 - **獨立 `.ui` 對話框模組化**：將樣式設定、定位與文字區域、影片輸出、FFmpeg 設定、批次平移時間拆分為 5 個獨立 `.ui` 檔（支援 Qt Designer 編輯與 CMake／qmake 雙建置）。
 - **預覽互動與視覺回饋**：影片預覽、字幕清單與時間軸以穩定 cue ID 共用選取；拖曳時選取外框保留原本軌道配色，畫面吸附導線與安全區輔助線採桃亮紅色（`#FF3B6B`）；支援控制點縮放、全螢幕、操作取消與復原／重做。
@@ -11,7 +12,7 @@ Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑�
 - **三層樣式、SSP Schema 2 與共用輸出**：專案／軌道／字幕支援逐欄樣式繼承與覆寫；每軌獨立控制預覽可見、鎖定與影片輸出；SSP Schema 2 向下相容 Schema 1 自動遷移；預覽與 MP4 輸出共用 `SubtitleRenderer`，需安裝含 libx264／AAC／PNG／concat／overlay／format／pad／setdar 的 FFmpeg 與 ffprobe。
 - **高內聚模組結構整併（v2.3.0-beta）**：將原本 32 個 `.h/.cpp` 檔精簡整併為 19 個高內聚核心模組檔（9 組 `.h/.cpp` + `main.cpp`，完整保留 6 個 `.ui` 檔與全部 10 組自動化測試），並清理舊版 in-source `qmake` 編譯殘留物。
 
-本版已完成 Windows 11 + Qt 6.11.2（MinGW 13.1）／CMake + Ninja 建置、`qmake` 驗證與 CTest **10/10 通過**；GUI 100%／150% DPI 與真實 FFmpeg MP4 實機驗收沿用 v2.2.0-beta 結果（本版未變動 UI 行為與專案格式）。 [測試紀錄](doc/verification/TEST_REPORT.md) · [v2.2.0 實機驗收報告](doc/verification/V2_2_0_GUI_VERIFICATION.md)
+歷史驗證紀錄涵蓋 v2.3.0-beta 的 CMake／qmake 建置與 CTest 10/10，以及 v2.2.0-beta 的 100%／150% DPI 與 FFmpeg 實機驗收。 [v2.3.0 測試紀錄](doc/verification/TEST_REPORT.md#v230-beta-模組整併與回歸驗證) · [v2.2.0 實機驗收報告](doc/verification/V2_2_0_GUI_VERIFICATION.md)
 
 ## 版本紀錄
 
@@ -19,6 +20,7 @@ Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑�
 
 | 版本 | 主要變更 | 開發／驗收日誌 |
 | --- | --- | --- |
+| [v2.3.1-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.1-beta) | 可讀性改善、共用字幕邏輯、減少重複的資料處理 | [靜態檢查](doc/verification/TEST_REPORT.md#v231-beta-靜態檢查) |
 | [v2.3.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.0-beta) | 正式原始碼高內聚整併（32 → 19 個 `.h/.cpp`，移除 13 個微型檔、保留 6 個 `.ui`）、清理舊 `qmake` 殘留物、CMake／qmake／CTest 10/10 全數通過 | [測試紀錄](doc/verification/TEST_REPORT.md#v230-beta-模組整併與回歸驗證) |
 | [v2.2.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.2.0-beta) | 黑灰無縫 FILL 主題、傳統選單列、5 個獨立 `.ui` 對話框、滑出符號快捷樣式列、清單時間排序與欄序重排、桃亮紅吸附導線、實機 CTest 10/10 與 FFmpeg MP4 驗收 | [v2.2.0](doc/verification/V2_2_0_GUI_VERIFICATION.md) |
 | [v2.1.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.1.0-beta) | 視覺化與多選編輯、三層樣式、正規化定位、SSP Schema 2、來源探測與輸出快取 | [v2.1.0](doc/verification/V2_1_0_DEVELOPMENT.md) |
@@ -32,7 +34,7 @@ Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑�
 ## 建置與文件
 
 - [建置、使用指南及 FFmpeg 安裝](doc/guide/README.md)
-- [架構與資料流](doc/technical/ARCHITECTURE.md) · [SSP 專案格式](doc/technical/PROJECT_FORMAT.md)
+- [開發者指南與架構](doc/technical/ARCHITECTURE.md) · [SSP 專案格式](doc/technical/PROJECT_FORMAT.md)
 - [v2.1.0-beta 功能規格](doc/design/V2_1_0_FUNCTIONAL_SPEC.md) · [GUI 技術交接](doc/design/V2_1_0_GUI_HANDOFF.md)
 
 ## 專題與歸檔
