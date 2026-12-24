@@ -321,6 +321,7 @@ void VideoExporter::processFinished(int code, QProcess::ExitStatus exitStatus)
         return;
     }
 
+    // 子程序成功離開後才推進階段，探測失敗或取消會結束目前工作。
     switch (stage) {
     case Stage::SourceProbe:
         finishSourceProbe();
@@ -539,7 +540,7 @@ void VideoExporter::commitOutput(CommitMode mode) {
     if(cancelled){complete(false,"已取消輸出");return;}
     if(!targetUnchanged()){complete(false,"目標檔案在輸出期間改變，請重新確認");return;}
     stage=Stage::Commit;emit statusChanged("提交影片…");reportProgress(98);
-    // QProgressDialog::setValue may run nested GUI events. Revalidate after notifying it.
+    // 進度對話框可能處理巢狀 GUI 事件，通知後需再次確認工作、取消與目標狀態。
     if(!active || jobSerial!=serial || published)return;
     if(cancelled){complete(false,"已取消輸出");return;}
     if (!sourceUnchanged()) { complete(false,"來源影片已變更，請重新探測及確認音軌"); return; }

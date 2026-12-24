@@ -187,6 +187,46 @@ struct ExportChecks {
  }
 
  static void progress(VideoExporter &exporter) {exporter.reportProgress(40);exporter.reportProgress(20);exporter.reportProgress(200);}
+
+ static void outputProbeStages()
+ {
+  QTemporaryDir dir;
+  check(dir.isValid());
+  const QString source = dir.filePath("source.mp4");
+  write(source, "source identity fixture");
+  const QByteArray valid = R"({"streams":[{"index":0,"codec_type":"video","width":720,"height":480,"codec_name":"h264","pix_fmt":"yuv420p"}],"format":{"format_name":"mov,mp4"}})";
+  auto invalid = valid;
+  invalid.replace("h264", "mpeg4");
+
+  for (bool validProbe : {false, true}) {
+   VideoExporter job;
+   job.active = true;
+   job.stage = VideoExporter::Stage::OutputProbe;
+   job.settings.source = source;
+   job.settings.resolution = {720, 480};
+   job.settings.displayAspect = 1.5;
+   job.settings.audioStream = -1;
+   job.probedSource = VideoExporter::sourceSnapshot(source);
+   check(job.probedSource.isValid());
+   job.capabilities = validProbe ? valid : invalid;
+   int transitions = 0;
+   int completions = 0;
+   QObject::connect(&job, &VideoExporter::statusChanged, &job, [&](const QString &) {
+    check(job.stage == VideoExporter::Stage::Decode);
+    ++transitions;
+    // 進入解碼階段後取消，讓測試只驗證狀態轉移，不啟動外部工具。
+    job.cancel();
+   });
+   QObject::connect(&job, &VideoExporter::finished, &job, [&](bool ok, const QString &message) {
+    check(!ok && message.contains(validProbe ? QStringLiteral("已取消輸出")
+                                            : QStringLiteral("輸出影片編碼或像素格式無效")));
+    ++completions;
+   });
+   job.processFinished(0, QProcess::NormalExit);
+   check(!job.busy() && !job.published && completions == 1 && transitions == int(validProbe));
+  }
+ }
+
  static void cleanup() {
   VideoExporter exporter;QTemporaryDir parent;
   for(bool cancelled : {false,true}) {
@@ -355,6 +395,7 @@ static void manualLayers()
 int main(int argc,char **argv) {
     QApplication app(argc,argv);ExportChecks::cleanup();ExportChecks::atomicReplacement();
     ExportChecks::saveFileFallback();ExportChecks::commitConflicts();ExportChecks::sourceIdentity();
+    ExportChecks::outputProbeStages();
     ExportChecks::backgroundCancellation();rendererGeometry();sparseOverlay();manualLayers();
     ExportSettings s;s.source="C:/中文 空格/a'[,].mp4";s.target="other.mp4";s.resolution={1920,1080};s.duration=4000;s.videoEnd=4000;s.audioStream=1;
     auto args=VideoExporter::arguments(s,"temporary.mp4",true);check(args.contains(s.source));check(args.contains("0:1"));check(args.contains("23"));

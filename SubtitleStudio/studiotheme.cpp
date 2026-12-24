@@ -8,6 +8,7 @@
 
 namespace StudioTheme {
 
+// 調色盤涵蓋 Qt 原生元件，樣式表再補上應用程式的面板與控制項樣式。
 QPalette palette()
 {
     QPalette dark;

@@ -34,6 +34,7 @@ QT_END_NAMESPACE
 
 class VideoPreviewWidget;
 
+// 主視窗擁有字幕與軌道模型，協調選取、播放、復原及專案切換。
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -100,7 +101,7 @@ private:
     SubtitleLookup::ActiveCursor frameCursor;
     enum class CaptionView { Playhead, EditingPreview, OutputPreview };
     QSet<int> captionRowsAt(qint64 positionMs, CaptionView view);
-    bool cueBefore(int a, int b) const;
+    bool cueBefore(int a, int b, const QHash<quint64, int> &trackRanks, bool useDragProposal) const;
     bool followsFrameTimestamp() const;
     void updatePreviews(qint64 position);
     QWidget *fullscreenWindow = nullptr;

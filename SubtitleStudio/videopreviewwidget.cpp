@@ -9,6 +9,7 @@
 #include <QVideoSink>
 #include <utility>
 
+// 訊號可能從影音執行緒送達，信箱只保留最新影格，避免來不及轉換的影格排成長佇列。
 struct VideoPreviewWidget::FrameQueue {
     QMutex lock;
     QVideoFrame latest;

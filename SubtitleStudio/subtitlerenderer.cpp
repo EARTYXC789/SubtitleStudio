@@ -163,6 +163,7 @@ SubtitleLayout SubtitleRenderer::layout(double displayAspect, const SubtitleStyl
         return result;
     }
     result.reference = QSizeF(referenceHeight * displayAspect, referenceHeight);
+    // 參考空間一致時，才以穩定字幕 ID 對照先前的文字量測。
     QHash<quint64, const SubtitleLayout::Box *> measured;
     if (previous && previous->reference == result.reference) {
         measured.reserve(previous->boxes.size());

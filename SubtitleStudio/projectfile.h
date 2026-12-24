@@ -17,10 +17,10 @@ struct StudioProject {
     int zoom = 50;
     bool snapping = true, autoFollow = true;
     quint64 selectedTrack = 1, nextCueId = 1, nextTrackId = 2;
-    int sourceSchema = 2; // Read metadata; encode always writes schema 2.
+    int sourceSchema = 2; // 只記錄讀入版本，儲存時統一寫入 Schema 2。
 };
 
-// Transactional codec: decode and validate a temporary document before assigning output.
+// 先解碼並驗證暫存資料，成功後才取代呼叫端的專案。
 class ProjectFile {
 public:
     static void encodeCueAppearance(QJsonObject &object, const SubtitleItem &cue);

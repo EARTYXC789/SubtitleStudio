@@ -11,8 +11,8 @@
 #include <QtGlobal>
 
 namespace StudioVersion {
-inline constexpr const char *number = "2.3.1";
-inline constexpr const char *display = "v2.3.1-beta";
+inline constexpr const char *number = "2.3.2";
+inline constexpr const char *display = "v2.3.2-beta";
 }
 
 // Stable across project reloads and track reordering, without a schema field.
@@ -117,6 +117,7 @@ inline int subtitleTrackIndex(const QVector<SubtitleTrack> &tracks, quint64 id) 
     return -1;
 }
 
+// 值為目前的 0 起算軌道順位，各呼叫端決定未知 ID 的預設值。
 QHash<quint64, int> subtitleTrackRanks(const QVector<SubtitleTrack> &tracks);
 
 inline bool subtitleTrackNameValid(const QVector<SubtitleTrack> &tracks,

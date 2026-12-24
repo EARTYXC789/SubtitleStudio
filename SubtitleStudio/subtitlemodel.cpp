@@ -165,6 +165,7 @@ void SubtitleLookup::rebuild(const QVector<SubtitleItem> &items, const QVector<S
         allEvents.append({items[i].startMs, i, true});
         allEvents.append({items[i].endMs, i, false});
     }
+    // 同一毫秒先移除結束事件，再加入開始事件，符合半開區間 [startMs, endMs)。
     std::sort(allEvents.begin(), allEvents.end(), [](const ActiveEvent &a, const ActiveEvent &b) {
         return std::make_tuple(a.time, a.start, a.row) < std::make_tuple(b.time, b.start, b.row);
     });
@@ -191,6 +192,7 @@ QSet<int> SubtitleLookup::findAll(qint64 time)
 
 QSet<int> SubtitleLookup::findAll(qint64 time, ActiveCursor &position) const
 {
+    // 向後定位或資料重建時重新掃描，避免沿用上一版模型的活動列號。
     if (position.owner != this || position.revision != revision || time < position.lastTime) {
         position.owner = this;
         position.revision = revision;

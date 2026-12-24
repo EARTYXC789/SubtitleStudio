@@ -7,6 +7,7 @@
 #include "subtitlemodel.h"
 class QTimer;
 
+// 時間軸借用字幕模型，拖曳期間只保存提案，放開後由主視窗決定是否提交。
 class TimelineWidget : public QAbstractScrollArea {
     Q_OBJECT
     friend struct Week3Checks;
@@ -18,6 +19,7 @@ public:
     void setSnapping(bool value) { snapping = value; if (mode != Idle) updateDrag(); }
     void setAutoFollow(bool enabled) { if (follow == enabled) return; follow = enabled; emit autoFollowChanged(enabled); }
     void setMedia(bool enabled, const QString &name);
+    // 新增、刪除、時間或軌道變更後，模型擁有者須通知時間軸重建索引。
     void dataChanged();
     void setDuration(qint64 value);
     void setPosition(qint64 value);
@@ -77,11 +79,26 @@ private:
     void cancelDrag();
     void flushSeek();
     void resetSeek();
+    void rebuildCueIndex();
     void updateRanges();
+    bool hasCueRow(int row) const;
     QRect cueRect(int row) const;
     QRect timeRect(qint64 start, qint64 end, int lane) const;
+    // 由主視窗擁有，時間軸只保存列號與毫秒值，不保存元素指標。
     const QVector<SubtitleItem> *items;
     const QVector<SubtitleTrack> *tracks = nullptr;
+    struct SnapBoundary {
+        qint64 timeMs;
+        int row;
+        bool isEnd;
+    };
+    struct LaneCue {
+        int row;
+        qint64 startMs;
+        qint64 furthestEndMs;
+    };
+    QVector<SnapBoundary> snapBoundaries;
+    QVector<QVector<LaneCue>> cuesByLane;
     QVector<int> lanes, visibleRows;
     bool visibleRowsDirty = true;
     QSet<quint64> selected;

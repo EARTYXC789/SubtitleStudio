@@ -69,7 +69,7 @@ qint64 defaultCueEndMs(qint64 startMs, qint64 videoDurationMs)
     return qMin(boundedStartMs + defaultDurationMs, latestEndMs);
 }
 
-// Callbacks own affected model values and stable IDs, never table-item pointers.
+// 復原命令持有受影響的模型值與穩定 ID，表格重建後仍能定位字幕。
 class EditCommand final : public QUndoCommand {
 public:
     EditCommand(const QString &label, std::function<void()> redo,
@@ -543,6 +543,7 @@ void MainWindow::refreshTable()
     cueToTableRow.clear();
     cueToTableRow.reserve(tableRowsToModel.size());
     const QFont monoFont(QStringLiteral("Consolas"));
+    const SubtitleTrack fallbackTrack;
     // 阻擋程式填入表格所產生的訊號，避免誤判為使用者修改。
     QSignalBlocker blocker(ui->subtitleTable);
     ui->subtitleTable->setRowCount(tableRowsToModel.size());
@@ -551,7 +552,7 @@ void MainWindow::refreshTable()
         auto &item = subtitles[modelRow];
         item.number = tableRow + 1;
         cueToTableRow.insert(item.id, tableRow);
-        const auto &track = tracks[qMax(0, subtitleTrackIndex(tracks,item.trackId))];
+        const auto &track = tracks.isEmpty() ? fallbackTrack : tracks.at(qMax(0, subtitleTrackIndex(tracks, item.trackId)));
         const QString trackDisplay = track.locked ? (track.name + tr(" [鎖]")) : track.name;
         const QStringList values{QString::number(item.number), SubtitleItem::formatTime(item.startMs),
                                  SubtitleItem::formatTime(item.endMs), item.text, trackDisplay};
@@ -635,7 +636,8 @@ void MainWindow::updateCueCells(int row)
     ui->subtitleTable->item(tableRow, 1)->setText(SubtitleItem::formatTime(saved.startMs));
     ui->subtitleTable->item(tableRow, 2)->setText(SubtitleItem::formatTime(saved.endMs));
     ui->subtitleTable->item(tableRow, 3)->setText(saved.text);
-    const auto &track = tracks[qMax(0, subtitleTrackIndex(tracks, saved.trackId))];
+    const SubtitleTrack fallbackTrack;
+    const auto &track = tracks.isEmpty() ? fallbackTrack : tracks.at(qMax(0, subtitleTrackIndex(tracks, saved.trackId)));
     auto *cell = ui->subtitleTable->item(tableRow, 4);
     cell->setToolTip(subtitleTrackLabel(track));
     cell->setText(track.locked ? (track.name + tr(" [鎖]")) : track.name);
@@ -737,7 +739,7 @@ void MainWindow::exportFile()
 }
 void MainWindow::addSubtitle()
 {
-    if (!videoReady()) return;
+    if (!videoReady() || tracks.isEmpty()) return;
     SubtitleItem item;
     item.startMs = player->position();
     if (item.startMs >= player->duration()) {
@@ -1012,9 +1014,14 @@ void MainWindow::syncPosition(qint64 position)
     updatePreviews(position);
     const auto rows = captionRowsAt(position, CaptionView::Playhead);
     int row = previewRow < 0 ? lookup.find(position) : -1;
-    if (previewRow >= 0)
-        for (int candidate : rows)
-            if (row < 0 || cueBefore(candidate, row)) row = candidate;
+    if (previewRow >= 0 && !rows.isEmpty()) {
+        const auto trackRanks = subtitleTrackRanks(tracks);
+        for (int candidate : rows) {
+            if (candidate < 0 || candidate >= subtitles.size()) continue;
+            if (row < 0 || cueBefore(candidate, row, trackRanks, true)) row = candidate;
+        }
+    }
+    if (row >= subtitles.size()) row = -1;
     const int current = cueIndexAtTableRow(ui->subtitleTable->currentRow());
     if(auto *action=findChild<QAction*>("actionSplitCue"))action->setEnabled(videoReady() && current>=0 && current<subtitles.size()
         && trackEditable(subtitles[current].trackId)
@@ -1062,14 +1069,16 @@ QSet<int> MainWindow::captionRowsAt(qint64 positionMs, CaptionView view)
     return rows;
 }
 
-bool MainWindow::cueBefore(int a, int b) const
+bool MainWindow::cueBefore(int a, int b, const QHash<quint64, int> &trackRanks, bool useDragProposal) const
 {
-    const auto ta = a == previewRow ? dragTrack : subtitles[a].trackId;
-    const auto tb = b == previewRow ? dragTrack : subtitles[b].trackId;
-    const auto sa = a == previewRow ? dragStart : subtitles[a].startMs;
-    const auto sb = b == previewRow ? dragStart : subtitles[b].startMs;
-    return subtitlePriorityBefore(subtitleTrackIndex(tracks,ta),sa,a,
-                                  subtitleTrackIndex(tracks,tb),sb,b);
+    const auto &first = subtitles.at(a);
+    const auto &second = subtitles.at(b);
+    const bool firstUsesDraft = useDragProposal && a == previewRow;
+    const bool secondUsesDraft = useDragProposal && b == previewRow;
+    const int firstRank = trackRanks.value(firstUsesDraft ? dragTrack : first.trackId, -1);
+    const int secondRank = trackRanks.value(secondUsesDraft ? dragTrack : second.trackId, -1);
+    return subtitlePriorityBefore(firstRank, firstUsesDraft ? dragStart : first.startMs, a,
+                                  secondRank, secondUsesDraft ? dragStart : second.startMs, b);
 }
 
 bool MainWindow::followsFrameTimestamp() const
@@ -1081,8 +1090,7 @@ bool MainWindow::followsFrameTimestamp() const
 
 void MainWindow::updatePreviews(qint64 position)
 {
-    // Output preview uses the PTS of the displayed frame, as FFmpeg's
-    // compositor does. The paused editor can still address each cue boundary.
+    // 輸出預覽使用已顯示影格的 PTS，與 FFmpeg 合成對齊。暫停編輯時仍可逐毫秒定位。
     const qint64 frame = preview->presentedPosition();
     const bool editing = preview->showsEditingGuides();
     const auto frozen = subtitleEditor ? subtitleEditor->previewTime() : -1;
@@ -1093,21 +1101,28 @@ void MainWindow::updatePreviews(qint64 position)
     previewDirty = false;
     previewRows = rows;
 
-    QVector<int> ordered(rows.cbegin(), rows.cend());
-    std::sort(ordered.begin(), ordered.end(), [this,editing](int a, int b) {
-        if (editing) return cueBefore(a, b);
-        const auto &first = subtitles[a], &second = subtitles[b];
-        return subtitlePriorityBefore(subtitleTrackIndex(tracks,first.trackId),first.startMs,a,
-                                      subtitleTrackIndex(tracks,second.trackId),second.startMs,b);
+    QVector<int> ordered;
+    ordered.reserve(rows.size());
+    for (int row : rows) {
+        if (row >= 0 && row < subtitles.size()) ordered.append(row);
+    }
+    if (ordered.isEmpty()) {
+        preview->setCaptions({});
+        return;
+    }
+    // 每次畫面確實需要更新才取目前軌道順位，排序與組裝字幕共用同一份查表。
+    const auto trackRanks = subtitleTrackRanks(tracks);
+    std::sort(ordered.begin(), ordered.end(), [this, &trackRanks, editing](int a, int b) {
+        return cueBefore(a, b, trackRanks, editing);
     });
     QVector<RenderCaption> captions;
     captions.reserve(ordered.size());
     for (int r : ordered) {
-        const auto &cue = subtitles[r];
+        const auto &cue = subtitles.at(r);
         const auto trackId = editing && r == previewRow ? dragTrack : cue.trackId;
-        const int trackIndex = subtitleTrackIndex(tracks, trackId);
+        const int trackIndex = trackRanks.value(trackId, -1);
         if (trackIndex < 0) continue;
-        const auto &track = tracks[trackIndex];
+        const auto &track = tracks.at(trackIndex);
         if (editing ? !track.visible : !track.exportEnabled) continue;
         if (editing && subtitleEditor) captions.append(subtitleEditor->caption(cue, track));
         else captions.append(SubtitleRenderer::resolve(cue, track, projectStyle,

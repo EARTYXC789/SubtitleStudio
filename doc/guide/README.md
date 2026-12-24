@@ -1,6 +1,6 @@
-# Subtitle Studio v2.3.1-beta
+# Subtitle Studio v2.3.2-beta
 
-Qt Designer / C++17 多軌字幕編輯器，採用黑灰無縫 FILL 工作區、傳統選單列、左側 16:9 Fit 影片預覽、右側時間排序字幕清單（含滑出式符號快捷樣式列）與下方多軌時間軸。v2.3.1-beta 聚焦程式碼品質，沿用既有操作與 SSP 專案格式。 [開發者指南](../technical/ARCHITECTURE.md)
+Qt Designer / C++17 多軌字幕編輯器，採用黑灰無縫 FILL 工作區、傳統選單列、左側 16:9 Fit 影片預覽、右側時間排序字幕清單（含滑出式符號快捷樣式列）與下方多軌時間軸。v2.3.2-beta 整理時間軸與預覽搜尋，沿用既有操作與 SSP 專案格式。 [開發者指南](../technical/ARCHITECTURE.md)
 
 ## 建置
 

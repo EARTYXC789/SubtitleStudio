@@ -33,7 +33,121 @@ static bool waitFor(const std::function<bool()> &f){QElapsedTimer t;t.start();wh
 struct TrackChecks {
 static void mouse(TimelineWidget *t,QEvent::Type type,QPoint p){QMouseEvent e(type,QPointF(p),QPointF(p),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(t->viewport(),&e);}
 static void drag(TimelineWidget *t,QPoint from,QPoint to,bool cancel=false){mouse(t,QEvent::MouseButtonPress,from);mouse(t,QEvent::MouseMove,to);if(cancel){QKeyEvent e(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(t,&e);}mouse(t,QEvent::MouseButtonRelease,to);}
+static void timelineIndexes()
+{
+    QVector<SubtitleItem> cues{{1, 1100, 1500, "first", 1, 1, {}, {}},
+                               {2, 1000, 1500, "left", 1, 2, {}, {}},
+                               {3, 1100, 1600, "same start", 1, 3, {}, {}}};
+    QVector<SubtitleTrack> tracks;
+    TimelineWidget timeline(&cues);
+    timeline.setZoom(10);
+    check(timeline.snapDelta(1050, 1050, false) == 50, "same distance uses earlier model row");
+    timeline.editRow = 0;
+    check(timeline.snapDelta(1050, 1050, false) == -50, "excluded row cannot win an equal-distance tie");
+    check(timeline.snapDelta(1090, 1090, false) == 10, "another subtitle retains a shared start");
+    check(timeline.snapDelta(1510, 1510, false) == -10, "another subtitle retains a shared end");
+    timeline.setPosition(1000);
+    check(timeline.snapDelta(1050, 1050, false) == -50, "playhead wins a tie with another subtitle");
+    timeline.setPosition(0);
+
+    cues = {{1, 1100, 1500, "only", 1, 1, {}, {}}};
+    timeline.dataChanged();
+    check(timeline.snapDelta(1090, 1090, false) == 0, "dragged cue cannot snap to itself");
+    timeline.editRow = -1;
+    check(timeline.snapDelta(1020, 1020, false) == 80, "eight-pixel boundary is inclusive");
+    check(timeline.snapDelta(1019, 1019, false) == 0, "boundary outside tolerance does not snap");
+    cues[0].startMs = 1050;
+    timeline.dataChanged();
+    check(timeline.snapDelta(1000, 1100, true) == 50, "same target and distance use the moving start first");
+
+    TimelineWidget noModel(nullptr);
+    noModel.dataChanged();
+    check(noModel.cueRect(0).isNull() && noModel.hitCue(QPoint(140, 40)) == -1, "missing subtitle model has no cues");
+    timeline.setTracks(&tracks);
+    check(timeline.cueRect(-1).isNull() && timeline.cueRect(1).isNull(), "invalid cue rows have no rectangle");
+    check(timeline.hitCue(timeline.cueRect(0).center()) == 0, "empty tracks preserve fallback lane before painting");
+    timeline.viewport()->grab();
+
+    for (quint64 id = 1; id <= 30; ++id) {
+        SubtitleTrack track;
+        track.id = id;
+        tracks.append(track);
+    }
+    cues = {{1, 1000, 24000, "long", 10, 1, {}, {}},
+            {2, 20000, 23000, "same time older", 10, 2, {}, {}},
+            {3, 20000, 23000, "same time newer", 10, 3, {}, {}},
+            {4, 21200, 21201, "minimum width", 10, 4, {}, {}},
+            {5, 20000, 100000, "other lane", 11, 5, {}, {}}};
+    timeline.setTracks(&tracks);
+    timeline.setZoom(20);
+    timeline.horizontalScrollBar()->setValue(950);
+    timeline.verticalScrollBar()->setValue(200);
+    check(timeline.horizontalScrollBar()->value() == 950 && timeline.verticalScrollBar()->value() == 200,
+          "both scroll offsets are active");
+    const auto overlap = timeline.cueRect(1).topLeft() + QPoint(5, 8);
+    check(timeline.hitCue(overlap) == 2, "same start and selection state prefer the later document row");
+    timeline.setSelection({1});
+    check(timeline.hitCue(overlap) == 0, "selected long subtitle still wins after zoom and scrolling");
+    timeline.setSelection({});
+    const auto narrow = timeline.cueRect(3);
+    check(narrow.width() == 2 && timeline.hitCue(QPoint(narrow.right(), narrow.center().y())) == 3,
+          "hit search retains the second pixel of a short subtitle");
+    check(timeline.hitCue(QPoint(overlap.x(), timeline.cueRect(2).bottom() + 1)) == -1,
+          "gap between lanes cannot hit a subtitle");
+    check(timeline.hitCue(timeline.cueRect(4).topLeft() + QPoint(5, 8)) == 4, "hit stays within the target lane");
+}
+
+static void previewPriority()
+{
+    MainWindow window;
+    window.tracks = {{1, "Upper", {}}, {2, "Lower", {}}};
+    window.subtitles = {{1, 1000, 3000, "moving", 2, 0, {}, {}},
+                        {2, 1000, 3000, "upper", 1, 0, {}, {}}};
+    window.refreshTracks();
+    window.refreshTable();
+    auto *preview = window.preview;
+    preview->setEditingGuides(true);
+    window.updatePreviews(2000);
+    check(preview->captions().size() == 2 && preview->captions().first().text == "upper", "preview uses track order");
+    check(window.moveTrack(2, -1), "move lower track up");
+    window.updatePreviews(2000);
+    check(preview->captions().value(0).text == "moving", "preview follows track reorder");
+    window.history->undo();
+    window.updatePreviews(2000);
+    check(preview->captions().value(0).text == "upper", "preview follows track reorder undo");
+    window.history->redo();
+    window.updatePreviews(2000);
+    check(preview->captions().value(0).text == "moving", "preview follows track reorder redo");
+    window.history->undo();
+
+    window.previewRow = 0;
+    window.dragStart = 4000;
+    window.dragEnd = 6000;
+    window.dragTrack = 1;
+    window.updatePreviews(4500);
+    check(preview->captions().size() == 1 && preview->captions().first().text == "moving"
+          && preview->captions().first().color == subtitleTrackColor(1), "editing preview uses draft time and track");
+    window.updatePreviews(2000);
+    check(preview->captions().size() == 1 && preview->captions().first().text == "upper", "editing preview removes the saved interval");
+    preview->setEditingGuides(false);
+    window.updatePreviews(4500);
+    check(preview->captions().isEmpty(), "output preview excludes the draft interval");
+    window.updatePreviews(2000);
+    check(preview->captions().size() == 2 && preview->captions().first().text == "upper",
+          "output preview uses saved interval and lower track");
+
+    StudioProject loaded;
+    loaded.cues = {{1, 5100, 6200, "loaded", 1, 1, {}, {}}};
+    loaded.nextCueId = 2;
+    window.applyProject(loaded, QStringLiteral("index-load.ssp"));
+    check(window.timeline->snapDelta(5070, 5070, false) == 30
+          && window.timeline->hitCue(window.timeline->cueRect(0).center()) == 0
+          && window.timeline->cueRect(1).isNull(), "loading a project replaces both indexes");
+}
+
 static void run(){
+ timelineIndexes();
+ previewPriority();
  QVector<SubtitleTrack> layers{{2,"upper"},{1,"lower"}};
  QVector<SubtitleItem> cues{{1,0,5000,"lower",1},{2,1000,2000,"upper",2},{3,1500,1800,"upper later",2}};
  SubtitleLookup index;index.rebuild(cues,layers);
@@ -50,6 +164,31 @@ static void run(){
  check(waitFor([&]{return w.videoReady()&&w.player->isSeekable();}),"video loaded");w.player->pause();
  check(waitFor([&]{return !w.preview->videoRect().isEmpty();}),"first frame converted");
  auto seed=[&]{w.seek(0);w.subtitles={{1,1000,3000,"move",1},{2,5000,6000,"anchor",second}};w.refreshTable();w.modified=false;t->setZoom(10);t->setSnapping(false);t->horizontalScrollBar()->setValue(0);t->verticalScrollBar()->setValue(0);t->setPosition(0);};
+ {
+    seed();
+    t->setSnapping(true);
+    table->clearSelection();
+    t->setSelection({});
+    const auto snapAt = [t](qint64 positionMs) { return t->snapDelta(positionMs, positionMs, false); };
+    check(snapAt(2450) == -50, "baseline uses ruler before a cue is inserted");
+    check(w.insertCue({3, 2470, 2800, "indexed", 1, 0, {}, {}}), "insert subtitle for timing index");
+    const quint64 id = w.subtitles.last().id;
+    check(snapAt(2450) == 20 && t->hitCue(t->cueRect(2).center()) == 2, "insert updates both indexes");
+    check(w.commitCueEdit(2, 2610, 2900, 1), "move and trim indexed cue");
+    check(snapAt(2590) == 20 && snapAt(2450) == -50, "timing edit replaces old boundaries");
+    w.history->undo();
+    check(snapAt(2450) == 20, "timing undo restores old boundary");
+    w.history->redo();
+    check(snapAt(2590) == 20, "timing redo restores new boundary");
+    table->selectRow(w.tableRowForCueId(id));
+    w.removeSubtitle();
+    check(w.cueRow(id) == -1 && snapAt(2590) == 0 && t->cueRect(2).isNull(), "deletion removes both index entries");
+    w.history->undo();
+    check(snapAt(2590) == 20 && t->hitCue(t->cueRect(2).center()) == 2, "deletion undo restores both indexes");
+    w.history->redo();
+    check(w.cueRow(id) == -1 && snapAt(2590) == 0, "deletion redo invalidates restored boundary");
+    w.history->clear();
+ }
  // The same pending-seek cleanup applies to release, focus loss and source changes.
  {
     TimelineWidget scrub(&cues);
@@ -290,4 +429,12 @@ static void run(){
  w.modified=false;
 }
 };
-int main(int argc,char **argv){QApplication app(argc,argv);qInstallMessageHandler([](QtMsgType,const QMessageLogContext &,const QString &message){std::fprintf(stderr,"%s\n",message.toUtf8().constData());});TrackChecks::run();}
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &message) {
+        std::fprintf(stderr, "%s\n", message.toUtf8().constData());
+    });
+    TrackChecks::run();
+    return 0;
+}

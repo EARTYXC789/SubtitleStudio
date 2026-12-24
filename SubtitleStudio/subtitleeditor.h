@@ -11,8 +11,7 @@ class QEvent;
 class QToolBar;
 struct RenderCaption;
 
-// Coordinates the temporary state for visual and property editing. The
-// MainWindow model and undo stack are only touched by accepted edits.
+// 管理視覺手勢及屬性編輯的草稿。接受修改後才交由主視窗更新模型與復原歷史。
 class SubtitleEditor final : public QObject {
 public:
     explicit SubtitleEditor(MainWindow &window, QMenu *subtitleMenu, QMenu *trackMenu);

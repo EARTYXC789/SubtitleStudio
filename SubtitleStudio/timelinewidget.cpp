@@ -18,6 +18,15 @@
 #include "subtitlemodel.h"
 #include "studiotheme.h"
 
+namespace {
+constexpr int rulerHeight = 30;
+constexpr int firstCueY = 32;
+constexpr int lanePitch = 34;
+constexpr int cueHeight = 28;
+constexpr int minimumCueWidth = 2;
+constexpr int snapTolerancePixels = 8;
+}
+
 TimelineWidget::TimelineWidget(const QVector<SubtitleItem> *data, QWidget *parent)
     : QAbstractScrollArea(parent), edgeTimer(new QTimer(this)),
       seekTimer(new QTimer(this)), items(data) {
@@ -33,6 +42,7 @@ TimelineWidget::TimelineWidget(const QVector<SubtitleItem> *data, QWidget *paren
     seekTimer->setSingleShot(true);
     seekTimer->setTimerType(Qt::PreciseTimer);
     connect(seekTimer, &QTimer::timeout, this, &TimelineWidget::flushSeek);
+    rebuildCueIndex();
 }
 void TimelineWidget::setMedia(bool enabled, const QString &name) {
     if (!enabled || name != videoName) cancelDrag();
@@ -40,16 +50,47 @@ void TimelineWidget::setMedia(bool enabled, const QString &name) {
 }
 void TimelineWidget::dataChanged()
 {
+    // 取消拖曳會同步通知主視窗，先讓索引對應到最新模型。
+    rebuildCueIndex();
     if (mode != Idle) cancelDrag();
-    const auto ranks = tracks ? subtitleTrackRanks(*tracks) : QHash<quint64, int>{};
-    lanes.resize(items->size());
-    for (int row = 0; row < items->size(); ++row) {
-        lanes[row] = ranks.value(items->at(row).trackId, 0);
-    }
-    laneCount = tracks ? qMax(1, int(tracks->size())) : 1;
-    visibleRowsDirty = true;
     updateRanges();
     viewport()->update();
+}
+
+void TimelineWidget::rebuildCueIndex()
+{
+    const auto ranks = tracks ? subtitleTrackRanks(*tracks) : QHash<quint64, int>{};
+    laneCount = tracks ? qMax(1, int(tracks->size())) : 1;
+    const qsizetype cueCount = items ? items->size() : 0;
+    lanes.resize(cueCount);
+    cuesByLane.clear();
+    cuesByLane.resize(laneCount);
+    snapBoundaries.clear();
+    snapBoundaries.reserve(2 * cueCount);
+    visibleRowsDirty = true;
+    for (int row = 0; row < cueCount; ++row) {
+        const auto &cue = items->at(row);
+        const int lane = ranks.value(cue.trackId, 0);
+        lanes[row] = lane;
+        cuesByLane[lane].append(LaneCue{row, cue.startMs, qMax(cue.startMs, cue.endMs)});
+        snapBoundaries.append(SnapBoundary{cue.startMs, row, false});
+        snapBoundaries.append(SnapBoundary{cue.endMs, row, true});
+    }
+    // 同一毫秒維持原始掃描順序：模型列號由小到大，起點在終點之前。
+    std::sort(snapBoundaries.begin(), snapBoundaries.end(), [](const SnapBoundary &a, const SnapBoundary &b) {
+        return std::tie(a.timeMs, a.row, a.isEnd) < std::tie(b.timeMs, b.row, b.isEnd);
+    });
+    for (auto &lane : cuesByLane) {
+        std::sort(lane.begin(), lane.end(), [](const LaneCue &a, const LaneCue &b) {
+            return a.startMs < b.startMs;
+        });
+        // 記錄到這一列為止最晚的終點，保留從遠處開始、仍覆蓋游標的長字幕。
+        qint64 furthestEndMs = 0;
+        for (auto &entry : lane) {
+            furthestEndMs = qMax(furthestEndMs, entry.furthestEndMs);
+            entry.furthestEndMs = furthestEndMs;
+        }
+    }
 }
 void TimelineWidget::setDuration(qint64 value) { duration = qMax(qint64(0),value); updateRanges(); viewport()->update(); }
 void TimelineWidget::setPosition(qint64 value) {
@@ -69,24 +110,37 @@ void TimelineWidget::setSelection(const QSet<quint64> &ids) { if (selected==ids)
 void TimelineWidget::setZoom(int value) { cancelDrag(); scale=qBound(1,value,1000000); updateRanges(); viewport()->update(); }
 void TimelineWidget::updateRanges() {
     visibleRowsDirty=true;
-    qint64 end=qMax(duration,qint64(1000));
-    for (const auto &cue:*items) end=qMax(end,cue.endMs);
+    qint64 end = qMax(duration, qint64(1000));
+    if (items) {
+        for (const auto &cue : *items) end = qMax(end, cue.endMs);
+    }
     scale=qMax(scale,end/(INT_MAX-1000)+1);
     internalScroll=true;
     horizontalScrollBar()->setRange(0,int(qMax(qint64(0),end/scale+20-qMax(1,viewport()->width()-labelWidth))));
     horizontalScrollBar()->setPageStep(qMax(1,viewport()->width()-labelWidth));
-    verticalScrollBar()->setRange(0,qMax(0,70+laneCount*34-viewport()->height()));
+    verticalScrollBar()->setRange(0,qMax(0,70+laneCount*lanePitch-viewport()->height()));
     internalScroll=false;
     emit zoomChanged(int(scale));
 }
 QRect TimelineWidget::timeRect(qint64 start,qint64 end,int lane) const {
     const qint64 x=start/scale-horizontalScrollBar()->value()+labelWidth;
-    // Keep long cues visible past INT_MAX/2, including during a drag.
+    // 時間先以 qint64 換算成像素，再縮限到 QRect 能表示的座標範圍。
     const qint64 left=qBound(qint64(INT_MIN+1),x,qint64(INT_MAX-2));
-    const qint64 width=qBound(qint64(2),(end-start)/scale,qint64(INT_MAX)-qMax(qint64(0),left));
-    return QRect(int(left),32+lane*34-verticalScrollBar()->value(),int(width),28);
+    const qint64 width=qBound(qint64(minimumCueWidth),(end-start)/scale,qint64(INT_MAX)-qMax(qint64(0),left));
+    return QRect(int(left),firstCueY+lane*lanePitch-verticalScrollBar()->value(),int(width),cueHeight);
 }
-QRect TimelineWidget::cueRect(int row) const { return timeRect((*items)[row].startMs,(*items)[row].endMs,lanes.value(row)); }
+
+bool TimelineWidget::hasCueRow(int row) const
+{
+    return items && row >= 0 && row < items->size();
+}
+
+QRect TimelineWidget::cueRect(int row) const
+{
+    if (!hasCueRow(row)) return {};
+    const auto &cue = items->at(row);
+    return timeRect(cue.startMs, cue.endMs, lanes.value(row));
+}
 qint64 TimelineWidget::tickInterval() const { qint64 tick=1000; while(tick/scale<130)tick*=2; return tick; }
 void TimelineWidget::resizeEvent(QResizeEvent *e) { QAbstractScrollArea::resizeEvent(e); updateRanges(); }
 void TimelineWidget::paintEvent(QPaintEvent *event) {
@@ -110,7 +164,10 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         }
     }
     if(visibleRowsDirty) {
-        visibleRows.clear();for(int i=0;i<items->size();++i)if(cueRect(i).intersects(viewport()->rect()))visibleRows.append(i);
+        visibleRows.clear();
+        for (int row = 0; items && row < items->size(); ++row) {
+            if (cueRect(row).intersects(viewport()->rect())) visibleRows.append(row);
+        }
         std::stable_sort(visibleRows.begin(),visibleRows.end(),[this](int a,int b){return (*items)[a].startMs<(*items)[b].startMs;});
         visibleRowsDirty=false;
     }
@@ -143,11 +200,10 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
         const QString display = locked ? (QStringLiteral("[鎖] ") + text.simplified()) : text.simplified();
         p.drawText(visible.adjusted(7,0,-5,0),Qt::AlignVCenter,fontMetrics().elidedText(display,Qt::ElideRight,qMax(0,visible.width()-12)));
     };
-    // Exact screen rectangles are opaque. Draw only the topmost identical
-    // rectangle, retaining selected-cue precedence and all partial overlaps.
+    // 只省略被相同矩形完全遮住的字幕，保留選取優先與局部重疊。
     QVector<int> order, paintRows;
-    for(int row:visibleRows)if(!selected.contains((*items)[row].id))order.append(row);
-    for(int row:visibleRows)if(selected.contains((*items)[row].id))order.append(row);
+    for(int row:visibleRows)if(hasCueRow(row) && !selected.contains(items->at(row).id))order.append(row);
+    for(int row:visibleRows)if(hasCueRow(row) && selected.contains(items->at(row).id))order.append(row);
     std::set<std::tuple<int,int,int>> covered;
     for(auto it=order.crbegin();it!=order.crend();++it) {
         int row=*it;
@@ -157,7 +213,7 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
     }
     for(auto it=paintRows.crbegin();it!=paintRows.crend();++it)
         drawCue(cueRect(*it),(*items)[*it].text,selected.contains((*items)[*it].id),false,(*items)[*it].trackId,false);
-    if(moved && editRow>=0) {
+    if(moved && hasCueRow(editRow)) {
         int lane=tracks?subtitleTrackIndex(*tracks,previewTrack):0;
         drawCue(timeRect(previewStart,previewEnd,lane),SubtitleItem::formatTime(previewStart)+" – "+SubtitleItem::formatTime(previewEnd)+"  "+original.text,true,!validEdit,previewTrack,true);
     }
@@ -178,10 +234,10 @@ void TimelineWidget::paintEvent(QPaintEvent *event) {
     p.drawLine(labelWidth - 1, 0, labelWidth - 1, viewport()->height());
     p.setClipRect(QRect(0,30,labelWidth,qMax(0,viewport()->height()-30)));
     for(int lane=0;lane<=laneCount;++lane) {
-        QRect r(0,32+lane*34-verticalScrollBar()->value(),labelWidth-4,28);
+        QRect r(0,firstCueY+lane*lanePitch-verticalScrollBar()->value(),labelWidth-4,cueHeight);
         if(r.bottom()<30)continue;
-        if (lane < laneCount && tracks) {
-            const auto &tr = (*tracks)[lane];
+        if (lane < laneCount && tracks && lane < tracks->size()) {
+            const auto &tr = tracks->at(lane);
             p.fillRect(QRect(0, r.top() + 2, 3, r.height() - 4), subtitleTrackColor(tr.id));
             QString flags;
             if (!tr.visible) flags += QStringLiteral("隱");
@@ -206,16 +262,18 @@ void TimelineWidget::mousePressEvent(QMouseEvent *e) {
     if(e->button()!=Qt::LeftButton || e->pos().x()<labelWidth)return;
     setFocus();pointer=pressPoint=e->pos();pressTime=rawTimeAt(pointer.x());moved=false;horizontalDrag=false;
     const auto playX=position/scale-horizontalScrollBar()->value()+labelWidth;
-    if(seeking && (e->pos().y()<30 || (hitCue(pointer)<0 && qAbs(pointer.x()-playX)<=7))) {
+    const int hit = hitCue(pointer);
+    if(seeking && (pointer.y()<rulerHeight || (hit<0 && qAbs(pointer.x()-playX)<=7))) {
         mode=Playhead;resetSeek();edgeTimer->start();return;
     }
-    int hit=hitCue(pointer);
     if(hit>=0) {
         const auto id = (*items)[hit].id;
         emit selectionRequested(id,e->modifiers().testFlag(Qt::ControlModifier));
         emit subtitleClicked(id);
         if(e->modifiers().testFlag(Qt::ControlModifier))return;
-        const int track = tracks ? subtitleTrackIndex(*tracks, (*items)[hit].trackId) : -1;
+        // 選取訊號是同步的，接收端可能已更新模型。
+        if (!hasCueRow(hit) || items->at(hit).id != id) return;
+        const int track = tracks ? subtitleTrackIndex(*tracks, items->at(hit).trackId) : -1;
         if (track >= 0 && (*tracks)[track].locked) return;
         editRow=hit;original=(*items)[hit];previewStart=original.startMs;previewEnd=original.endMs;previewTrack=original.trackId;
         mode=cueMode(hit,pointer,e->modifiers().testFlag(Qt::AltModifier));
@@ -223,15 +281,67 @@ void TimelineWidget::mousePressEvent(QMouseEvent *e) {
     }
     if(seeking)emit seekRequested(targetAt(pointer.x()));
 }
-qint64 TimelineWidget::snapDelta(qint64 start,qint64 end,bool both) const {
-    if(!snapping)return 0;
-    qint64 best=8*scale+1,result=0;
-    auto consider=[&](qint64 target){for(auto edge:{start,both?end:start}){auto d=target-edge;if(qAbs(d)<best){best=qAbs(d);result=d;}}};
-    consider(0);if(!videoName.isEmpty())consider(duration);consider(position);
-    for(int i=0;i<items->size();++i)if(i!=editRow){consider((*items)[i].startMs);consider((*items)[i].endMs);}
-    const auto minor=tickInterval()/5;
-    for(auto edge:{start,both?end:start}) { auto t=qMax(qint64(0),edge/minor*minor);consider(t);consider(t+minor); }
-    return best<=8*scale?result:0;
+qint64 TimelineWidget::snapDelta(qint64 startMs, qint64 endMs, bool both) const
+{
+    if (!snapping) return 0;
+
+    qint64 bestDistanceMs = snapTolerancePixels * scale + 1;
+    qint64 resultMs = 0;
+    const auto considerTarget = [&](qint64 targetMs) {
+        for (qint64 edgeMs : {startMs, both ? endMs : startMs}) {
+            const qint64 deltaMs = targetMs - edgeMs;
+            if (qAbs(deltaMs) >= bestDistanceMs) continue;
+            bestDistanceMs = qAbs(deltaMs);
+            resultMs = deltaMs;
+        }
+    };
+    // 等距時保留舊順序：影片起點、影片結尾、播放線、其他字幕、刻度。
+    considerTarget(0);
+    if (!videoName.isEmpty()) considerTarget(duration);
+    considerTarget(position);
+
+    const SnapBoundary *bestBoundary = nullptr;
+    const auto considerBoundary = [&](const SnapBoundary &boundary, qint64 edgeMs) {
+        const qint64 deltaMs = boundary.timeMs - edgeMs;
+        const qint64 distanceMs = qAbs(deltaMs);
+        const bool winsTie = distanceMs == bestDistanceMs && bestBoundary
+            && std::tie(boundary.row, boundary.isEnd) < std::tie(bestBoundary->row, bestBoundary->isEnd);
+        if (distanceMs < bestDistanceMs || winsTie) {
+            bestDistanceMs = distanceMs;
+            bestBoundary = &boundary;
+            resultMs = deltaMs;
+        }
+    };
+    const auto byTime = [](const SnapBoundary &boundary, qint64 timeMs) { return boundary.timeMs < timeMs; };
+    const auto considerNearestBoundaries = [&](qint64 edgeMs) {
+        const auto first = snapBoundaries.cbegin();
+        const auto last = snapBoundaries.cend();
+        const auto split = std::lower_bound(first, last, edgeMs, byTime);
+        auto right = split;
+        while (right != last && right->row == editRow) ++right;
+        if (right != last) considerBoundary(*right, edgeMs);
+
+        // 左側先找最近的毫秒，再回到該群組起點，保留同時間的列號順位。
+        auto left = split;
+        while (left != first) {
+            --left;
+            if (left->row == editRow) continue;
+            auto earliest = std::lower_bound(first, left, left->timeMs, byTime);
+            while (earliest->row == editRow) ++earliest;
+            considerBoundary(*earliest, edgeMs);
+            break;
+        }
+    };
+    considerNearestBoundaries(startMs);
+    if (both) considerNearestBoundaries(endMs);
+
+    const qint64 minorTickMs = tickInterval() / 5;
+    for (qint64 edgeMs : {startMs, both ? endMs : startMs}) {
+        const qint64 tickMs = qMax(qint64(0), edgeMs / minorTickMs * minorTickMs);
+        considerTarget(tickMs);
+        considerTarget(tickMs + minorTickMs);
+    }
+    return resultMs;
 }
 void TimelineWidget::updateDrag()
 {
@@ -244,6 +354,10 @@ void TimelineWidget::updateDrag()
             pendingSeek = targetMs;
             flushSeek();
         }
+        return;
+    }
+    if (!hasCueRow(editRow)) {
+        cancelDrag();
         return;
     }
     const int dragThreshold = QApplication::startDragDistance();
@@ -276,7 +390,7 @@ void TimelineWidget::updateDrag()
             previewEnd = previewStart + cueDurationMs;
         }
         if (tracks && !tracks->isEmpty()) {
-            const int lane = qBound(0, (pointer.y() - 32 + verticalScrollBar()->value()) / 34,
+            const int lane = qBound(0, (pointer.y() - firstCueY + verticalScrollBar()->value()) / lanePitch,
                                     int(tracks->size()) - 1);
             previewTrack = tracks->at(lane).id;
         }
@@ -361,13 +475,34 @@ void TimelineWidget::edgeScroll() {
     if(oldX!=horizontalScrollBar()->value() || oldY!=verticalScrollBar()->value())updateDrag();
 }
 
-int TimelineWidget::hitCue(QPoint point) const {
-    if(point.x()<labelWidth || point.y()<30)return -1;
-    int hit=-1;
-    for(int i=0;i<items->size();++i)if(cueRect(i).contains(point)) {
-        if (hit < 0) { hit = i; continue; }
-        const bool current = selected.contains((*items)[i].id), previous = selected.contains((*items)[hit].id);
-        if (current != previous ? current : (*items)[i].startMs >= (*items)[hit].startMs) hit = i;
+int TimelineWidget::hitCue(QPoint point) const
+{
+    if (!items || point.x() < labelWidth || point.y() < rulerHeight) return -1;
+    const qint64 laneY = qint64(point.y()) + verticalScrollBar()->value() - firstCueY;
+    if (laneY < 0 || laneY / lanePitch >= cuesByLane.size() || laneY % lanePitch >= cueHeight) return -1;
+    const auto &lane = cuesByLane.at(laneY / lanePitch);
+    const qint64 timePixel = qint64(point.x()) - labelWidth + horizontalScrollBar()->value();
+    const auto last = std::upper_bound(lane.cbegin(), lane.cend(), timePixel,
+        [this](qint64 pixel, const LaneCue &entry) { return pixel < entry.startMs / scale; });
+    // 最短字幕也有 2 像素寬，向左多留一個像素，再用原矩形判定命中。
+    const auto first = std::lower_bound(lane.cbegin(), last, timePixel - (minimumCueWidth - 1),
+        [this](const LaneCue &entry, qint64 pixel) { return entry.furthestEndMs / scale < pixel; });
+
+    int hit = -1;
+    for (auto candidate = first; candidate != last; ++candidate) {
+        const int row = candidate->row;
+        if (!cueRect(row).contains(point)) continue;
+        if (hit < 0) {
+            hit = row;
+            continue;
+        }
+        const auto &current = items->at(row);
+        const auto &previous = items->at(hit);
+        const bool currentSelected = selected.contains(current.id);
+        const bool previousSelected = selected.contains(previous.id);
+        // 先選取，再選起點較晚者，同起點維持較後模型列優先。
+        if (std::tie(currentSelected, current.startMs, row) > std::tie(previousSelected, previous.startMs, hit))
+            hit = row;
     }
     return hit;
 }
@@ -388,7 +523,7 @@ bool TimelineWidget::viewportEvent(QEvent *event) {
 void TimelineWidget::contextMenuEvent(QContextMenuEvent *event) {
     cancelDrag();
     const auto p=event->pos();
-    const int lane=(p.y()-32+verticalScrollBar()->value())/34;
+    const int lane=(p.y()-firstCueY+verticalScrollBar()->value())/lanePitch;
     if(p.x()<labelWidth || p.y()<30 || !tracks || lane<0 || lane>=tracks->size())return;
     const int row = hitCue(p);
     emit contextRequested(event->globalPos(),row < 0 ? 0 : (*items)[row].id,qMax(qint64(0),rawTimeAt(p.x())),(*tracks)[lane].id);
