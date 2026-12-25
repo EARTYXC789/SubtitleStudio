@@ -1,5 +1,40 @@
 # SubtitleStudio 驗證紀錄
 
+## v2.3.3-beta 錯誤修復、效能優化與實機回歸驗證
+
+基準為 `v2.3.2-beta`（`ca67e74`），工作分支為 `TEST-OP`。本版於 **Windows 11 + Qt 6.11.2（MinGW GCC 13.1.0）+ CMake + Ninja + FFmpeg 8.1 / ffprobe 8.1** 實機完成完整重新編譯、靜態分析、10 組自動化測試、效能基準前後對照，以及 Windows 原生 QPA 與真實 MP4 編碼／解碼端對端驗證（終結 `v2.3.1-beta`～`v2.3.2-beta` 僅做靜態檢查之待驗收狀態）。
+
+### 1. 實機挖掘並修復之錯誤與邊界防護
+
+| 編號 | 模組／位置 | 問題根因 | 修復方式與回歸測試 |
+| --- | --- | --- | --- |
+| Bug 1 | `SubtitleEditor::State`（`subtitleeditor.cpp`） | `syncQuickBar()` 於 `QSignalBlocker` 下呼叫 `quickFont->setCurrentIndex()`，抑制了 `QFontComboBox` 內部更新 `currentFont()`；使用者點選字型觸發 `activated` 時讀到舊字型，且呼叫 `setCurrentFont()` 在無字型環境會觸發模型重刷 | `QComboBox::activated(int index)` 直接讀取 `quickFont->itemText(index)`，移除 `setCurrentFont()` 副作用；增補 `player_tests.cpp` 與原生 Windows QPA（262 種字型）驗證 |
+| Bug 2 | `MainWindow::toggleFullscreen()`（`mainwindow.cpp`） | 退出全螢幕時先將 `previewOverflow` 插入索引 2、再將 `previewAspectContainer` 插入索引 1，導致 `previewOverflow` 被推至索引 3（落到 `mediaAlertBar` 下方） | 改為先插入 `previewAspectContainer`（索引 1）再插入 `previewOverflow`（索引 2）；增補 `gui_layout_tests.cpp` 版面順序斷言 |
+| Bug 3 | `TimelineWidget::contextMenuEvent()`（`timelinewidget.cpp`） | 於 `y = 30..31`（刻度列底端與首軌頂端 2px 間隙）按右鍵時，`(-2) / 34 == 0` 因 C++ 負整數向零截斷誤判為第 0 軌並彈出右鍵選單 | 計算 `laneY` 後先檢查 `laneY < 0` 即早退忽略；增補 `track_tests.cpp` 間隙右鍵回歸測試 |
+| Bug 4 | `MainWindow` 字幕清單右鍵（`mainwindow.cpp`） | `subtitleTable` 的 `customContextMenuRequested` 在選取被點擊列前先讀取 `trackSelector->currentData()`；當目前選中鎖定軌 S1 而右鍵點擊解鎖軌 S2 列時，誤將「新增字幕／貼上字幕」停用 | `row >= 0` 時直接傳入 `subtitles.at(row).trackId`；增補 `track_tests.cpp` 跨鎖定軌右鍵選單驗證 |
+| Bug 5 | `VideoExporter::start()`（`videoexporter.cpp`） | `start()` 先以 `normalizedTarget()` 補齊 `.mp4` 存入 `settings.target`，卻對未補副檔名的原始 `s.target` 檢查 `QFileInfo::exists(s.target) && !s.overwrite`，當同路徑存在同名資料夾時誤報目標已存在 | 統一檢查正規化後的 `settings.target` 與 `settings.source`；增補 `export_tests.cpp` 與真實 FFmpeg 8.1 同名資料夾輸出測試 |
+| 邊界／警告 | 全專案 19 個正式檔 + 10 個測試檔 | Qt 6.11 `QImage::mirrored` 棄用警告、70+ 處聚合初始化 `-Wmissing-field-initializers`、`TimelineWidget` 拖曳草稿軌道缺席回退 `-1`、`~MainWindow()` 未先取消執行中 `mediaProbe`、`editSubtitleById()` CRLF 正規化、`ProjectFile::save()` 四組色碼完整驗證、`clang-tidy` `QJsonArray` 迴圈隱式參考轉換 | 全面修正至 `-Wall -Wextra` **0 錯誤、0 警告**，`clang-tidy`（`bugprone-*`）使用者程式碼 **0 警告** |
+
+### 2. 效能基準實測對照（`RelWithDebInfo`，同一測試機環境）
+
+| 量測項目 | 優化前（`v2.3.2-beta` 基準） | 優化後（`v2.3.3-beta`） | 改善幅度 |
+| --- | --- | --- | --- |
+| `DRAG_PERF 10000`（10,000 筆重疊字幕 × 100 次拖曳預覽重繪） | `3,334 ms` | **`114 ms`** | **29.2× 加速（耗時減少 96.6%）** |
+| `PERF 10000` 索引建置（`build ns`） | `1,367,900 ns` | **`1,044,800 ns`** | 減少 23.6% |
+| `PERF 10000` 表格刷新 / 1,000 次同步（`table ms` / `sync ms`） | `324 ms` / `27 ms` | **`277 ms` / `18 ms`** | 減少 14.5% / 33.3% |
+| `TRACK_PERF 10000` 時間軸索引 / 表格刷新 | `2,323,600 ns` / `426 ms` | **`2,084,000 ns` / `354 ms`** | 減少 10.3% / 16.9% |
+| `PROJECT_PERF 10000` `.ssp` 儲存 / 載入（`save_ns` / `load_ns`） | `155.84 ms` / `69.60 ms` | **`126.95 ms` / `50.81 ms`** | 減少 18.5% / 27.0% |
+| `UNDO_PERF 10000` 單筆編輯 / Undo / Redo | `1.22 ms` / `1.12 ms` / `1.12 ms` | **`1.17 ms` / `1.05 ms` / `1.10 ms`** | 穩定維持 ~1.1 ms |
+| CMake 完整建置編譯單元數 / CTest 10 組總執行時間 | ~195 步驟 / `16.58 s` | **59 步驟 / `10.78 s`** | 建置目標減少 70%、測試時間縮短 35% |
+
+### 3. 建置與自動化／實機測試結果
+
+- **CMake + Ninja 建置**：`-DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-Wall -Wextra"` `--clean-first` 全新編譯 59/59 目標成功，**0 錯誤、0 警告**。
+- **qmake + MinGW Make 建置**：獨立目錄執行 `qmake ../SubtitleStudio.pro CONFIG+=release` 與 `mingw32-make -j4 release` 產出 `SubtitleStudio.exe`，**0 錯誤、0 警告**。
+- **CTest 自動化測試套件**：**10/10 全數通過**（`week1_tests`、`week2_tests`、`week3_tests`、`week4_tests`、`gui_layout_tests`、`player_tests`、`track_tests`、`project_tests`、`undo_tests`、`export_tests`，含所有新增回歸測試）。
+- **Windows 原生 QPA + 真實 FFmpeg 8.1 端對端驗證**：實機視窗模式下執行 `player_tests.exe` 與端對端探針通過，涵蓋真實系統字型選單觸發、視訊解碼預覽、全螢幕切換還原、時間軸與清單右鍵互動、ffprobe 8.1 串流探測、透明 PNG + `ffconcat` 合成、H.264/AAC 編碼、完整錯誤即停解碼驗證與原子檔案提交。
+- **保留事項**：使用者工作區既有的本機 `SubtitleStudio/tests/sample.srt` 修改依約保留且不納入提交；VFR 極端時間戳、HDR 色彩映射與無 Qt 環境 `windeployqt` 部署仍維持既有人工驗收範疇。
+
 ## v2.3.2-beta 靜態檢查
 
 基準為 `v2.3.1-beta`（`f0336d3`）。本版執行原始碼、clangd 語意及 Git 差異檢查。未執行建置配置、編譯、連結、應用程式、單元／整合／GUI 測試、效能基準或其他動態分析。

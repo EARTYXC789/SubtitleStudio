@@ -1,4 +1,4 @@
-# 開發者指南與架構 — v2.3.2-beta
+# 開發者指南與架構 — v2.3.3-beta
 
 ## 從哪裡開始讀
 
@@ -64,11 +64,24 @@
 
 識別名稱沿用英文，註解用臺灣繁體中文說明單位、座標、等距裁決、資料所有權、索引更新、Qt 訊號及執行緒的設計原因。遇到 `PTS`、`Undo/Redo`、`Schema` 等慣用術語可保留原文。直觀的欄位指派和 API 呼叫可直接閱讀程式。
 
+## v2.3.3-beta 的效能瓶頸修復與全專案可讀性重構
+
+本版在維持全部 19 個正式 `.h/.cpp` 模組邊界、6 個 `.ui` 表單與 SSP Schema 1/2 完全相容的前提下，完成實機效能剖析優化、5 項執行期錯誤修復、建置圖收斂與全專案易讀排版重構：
+
+- **預覽與樣式熱路徑去瓶頸（10,000 筆重疊字幕拖曳重繪 `3,334 ms` → `114 ms`）**：
+  - `MainWindow::updatePreviews()` 與 `syncPosition()` 新增「活動草稿狀態快取」（`previewCachedDraftRow`／`Start`／`Track`）：當時間軸拖曳中的字幕並未落入目前播放指標所在的畫面活動集合且集合未變時，直接略過排序與版面重算。
+  - `SubtitleStyles::resolve()` 對無覆寫欄位（`overrides.isEmpty()`）直接回傳基底樣式，並新增 `SubtitleStyles::resolveLayered()` 統一專案 → 軌道 → 字幕三層解析；`SubtitleStyle::operator==` 改為直接比對 26 個結構成員、匯出端 `SubtitleOverlay` 的 `buildAppearanceKey()` 改為直接串流 26 個欄位並搭配 `subtitleTrackRanks()` `O(1)` 查表，徹底消除熱迴圈中的 `QMap` 查找與 `QVariant` 裝箱配置。
+- **時間軸局部可見窗與檢視映射查找**：
+  - `TimelineWidget::paintEvent()` 重建 `visibleRows` 時，改以各軌已建立的 `cuesByLane`（按起點排序並維護前綴最大終點 `maxEndMs`）二分搜尋可見時間窗 `[visibleStartMs, visibleEndMs]`，取代原本 `O(n)` 全模型掃描；遮擋矩形去重改用預留容量的 `QSet<CoveredCueSpan>` 取代每幀 `std::set` 節點配置。
+  - `MainWindow::cueRow(quint64 id)` 優先利用 `cueToTableRow` 與 `tableRowsToModel` 進行 `O(1)` ID 核對查找，僅在整表刷新前的交易過渡期安全退回線性搜尋。
+- **CMake 靜態函式庫共用編譯單元**：`CMakeLists.txt` 抽出 `studio_core`（無 Widgets 依賴之模型與檔案編解碼）與 `studio_window`（GUI、預覽、時間軸、編輯器與匯出器）兩個 `STATIC` 目標供 `SubtitleStudio` 與 10 組測試共用，消除每個 `.cpp` 重複編譯 9 次的建置成本（總目標數由 ~195 降至 59）。
+- **全專案可讀性與生命週期安全**：全部正式模組與測試統一為分段標題、早退守衛與繁體中文設計註解；`~MainWindow()` 於等待背景探測執行緒結束前主動呼叫 `mediaProbe->cancel()`，避免關閉視窗時受外部 `ffprobe` 逾時阻塞。
+
 ### 待處理的技術債
 
-- 大量長字幕重疊時，命中仍可能掃過整軌。繪製的可見列重建與縮放範圍計算也會掃描模型。應先量測實際專案，再評估是否需要進一步索引。
-- 主視窗同時協調媒體、文件、選取與復原狀態。後續可評估拆分責任，並用媒體切換、取消輸出與全螢幕的回歸測試驗證訊號及物件生命週期。
-- 影片搬移後的自動搜尋與重新連結仍留待後續。不同 Qt／FFmpeg 後端、DPI 與非零 PTS 的相容性需實機驗證。
+- 大量跨全片長度的極長字幕完全重疊時，單軌候選窗 `k` 仍可能接近該軌字幕數 `m`（一般分段字幕專案已由 `cuesByLane` 二分搜尋與前綴最大終點收斂至局部區間）。縮放範圍更新仍於資料變動時線性計算最晚終點。
+- 主視窗同時協調媒體、文件、選取與復原狀態。後續可評估拆分責任，並持續以媒體切換、取消輸出與全螢幕回歸測試守護訊號及物件生命週期。
+- 影片搬移後的自動搜尋與重新連結仍留待後續。極端 VFR、HDR 色彩映射與無 Qt 環境部署仍需人工驗收。
 
 ## 歷史設計紀錄
 

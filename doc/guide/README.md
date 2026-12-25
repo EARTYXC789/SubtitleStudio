@@ -1,6 +1,6 @@
-# Subtitle Studio v2.3.2-beta
+# Subtitle Studio v2.3.3-beta
 
-Qt Designer / C++17 多軌字幕編輯器，採用黑灰無縫 FILL 工作區、傳統選單列、左側 16:9 Fit 影片預覽、右側時間排序字幕清單（含滑出式符號快捷樣式列）與下方多軌時間軸。v2.3.2-beta 整理時間軸與預覽搜尋，沿用既有操作與 SSP 專案格式。 [開發者指南](../technical/ARCHITECTURE.md)
+Qt Designer / C++17 多軌字幕編輯器，採用黑灰無縫 FILL 工作區、傳統選單列、左側 16:9 Fit 影片預覽、右側時間排序字幕清單（含滑出式符號快捷樣式列）與下方多軌時間軸。v2.3.3-beta 修復 5 項執行期互動與輸出邊界錯誤、大幅加速巨量重疊字幕拖曳預覽與 CMake 建置，並完成全專案易讀排版與繁體中文註解重構，完整保留既有操作與 SSP 專案格式。 [開發者指南](../technical/ARCHITECTURE.md)
 
 ## 建置
 
@@ -14,7 +14,7 @@ $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\
 & ./SubtitleStudio/build-v230-debug/SubtitleStudio.exe
 ```
 
-也可由 Qt Creator 開啟 `CMakeLists.txt` 或 `SubtitleStudio.pro`。`qmake` 請使用全新獨立建置目錄執行 `qmake ../SubtitleStudio.pro CONFIG+=release`，再執行 `mingw32-make -j4 release`。部署其他電腦需使用相同 kit 的 `windeployqt`；無 Qt 電腦的部署仍待驗證。本版已完成 Windows 11 + Qt 6.11.2 實機建置、`qmake` 檢查與 CTest 10/10 通過（GUI／FFmpeg 實機驗收沿用 v2.2.0-beta 結果），詳見 [TEST_REPORT.md](../verification/TEST_REPORT.md) 與 [V2_2_0_GUI_VERIFICATION.md](../verification/V2_2_0_GUI_VERIFICATION.md)。
+也可由 Qt Creator 開啟 `CMakeLists.txt` 或 `SubtitleStudio.pro`。`qmake` 請使用全新獨立建置目錄執行 `qmake ../SubtitleStudio.pro CONFIG+=release`，再執行 `mingw32-make -j4 release`。部署其他電腦需使用相同 kit 的 `windeployqt`；無 Qt 電腦的部署仍待驗證。本版已完成 Windows 11 + Qt 6.11.2 實機建置（`-Wall -Wextra` 零警告）、`qmake` Release 建置、CTest 10/10 通過與 Windows 原生 QPA＋FFmpeg 8.1 MP4 輸出驗證，詳見 [TEST_REPORT.md](../verification/TEST_REPORT.md) 與 [V2_2_0_GUI_VERIFICATION.md](../verification/V2_2_0_GUI_VERIFICATION.md)。
 
 ## v2.2.0-beta 介面與操作重點
 

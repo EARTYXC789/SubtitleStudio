@@ -1,5 +1,22 @@
 # SubtitleStudio 版本紀錄
 
+## v2.3.3-beta
+
+- **修復 5 項實機測試挖掘之執行期錯誤**（均已增補永久自動化回歸測試）：
+  1. **快捷樣式列字型選單不同步（`SubtitleEditor`）**：Windows 原生環境載入百種系統字型時，`syncQuickBar()` 於 `QSignalBlocker` 期間呼叫 `setCurrentIndex()` 會抑制 `QFontComboBox` 內部 `currentFont()` 更新，導致點選字型套用錯誤家族。改由 `QComboBox::activated(int index)` 直接讀取 `itemText(index)`，並移除無字型環境下會重刷模型的 `setCurrentFont()` 呼叫。
+  2. **退出全螢幕預覽元件順序錯位（`MainWindow::toggleFullscreen`）**：退出全螢幕時先插入索引 2 再插入索引 1，導致 `previewOverflow` 被推擠至 `mediaAlertBar` 下方（索引 3）。修正為依序還原 `previewAspectContainer`（索引 1）與 `previewOverflow`（索引 2）。
+  3. **時間軸刻度下方間隙右鍵誤判（`TimelineWidget::contextMenuEvent`）**：於 `y = 30..31`（刻度列底端 30px 與首軌頂端 32px 之間）按右鍵時，C++ 負整數除法 `(-2) / 34 == 0` 向零截斷而誤開第 0 軌選單。新增 `laneY < 0` 前置攔截。
+  4. **字幕清單右鍵選單沿用舊鎖定軌道 ID（`MainWindow`）**：於鎖定軌道 S1 被選中時，對解鎖軌道 S2 的清單列按右鍵，原本在更新選取前先讀取 `trackSelector` 而誤將「新增字幕／貼上字幕」停用。改為命中有效列時直接傳入該列所屬 `trackId`。
+  5. **影片輸出未帶 `.mp4` 副檔名且存在同名資料夾時誤判覆寫衝突（`VideoExporter::start`）**：修正 `start()` 對未正規化 `s.target` 檢查 `QFileInfo::exists()` 的不一致問題，統一針對補齊 `.mp4` 後的 `settings.target` 與 `settings.source` 驗證。
+- **核心熱路徑效能與建置圖優化**（`RelWithDebInfo` 實測）：
+  - **10,000 筆重疊字幕拖曳預覽提速 29.2 倍（`3,334 ms` → `114 ms`）**：`MainWindow::updatePreviews()` 與 `syncPosition()` 僅在拖曳提案實際落入目前畫面活動集合時才重組預覽；`SubtitleStyles::resolve()` 對空覆寫快速回傳基底樣式；`SubtitleStyle::operator==` 與匯出 `SubtitleOverlay` 快取鍵改為直接比對／串流 26 個結構體欄位，消除每步數十萬次 `QMap` 查找與 `QVariant` 裝箱配置。
+  - **時間軸局部可見列二分搜尋與雜湊遮擋去重**：`TimelineWidget::paintEvent()` 改由 `cuesByLane` 二分搜尋可見時間窗取代全模型掃描，並以預先配置容量的 `QSet<CoveredCueSpan>` 取代每幀 `std::set` 節點配置；`MainWindow::cueRow()` 優先透過檢視映射表做 `O(1)` 查找並核對穩定 ID。
+  - **CMake 共用靜態函式庫（`studio_core`／`studio_window`）**：消除主程式與 10 組測試重複編譯相同翻譯單元的冗餘，完整建置目標數由約 195 項精簡至 **59 項**。
+- **全專案易讀排版重構、繁體中文註解與零警告清理**：
+  - 統一全部 **19 個正式 `.h/.cpp` 檔案**與 **10 個測試檔案**為清晰的區塊標題、4 空白縮排、早退守衛（Guard Clauses）與具名區域變數排版，並補齊說明設計原因、時間單位（ms／us／PTS）、座標系與執行緒生命週期的臺灣繁體中文註解。
+  - 消除全部 `-Wall -Wextra` 編譯警告（含 Qt 6.11 `QImage::mirrored` 棄用分支改用 `flipped(Qt::Horizontal)`、聚合初始化補齊 `{}`、64 位元乘法防溢位、`~MainWindow()` 析構前取消背景 `mediaProbe`）以及 `clang-tidy` 檢出的 `QJsonArray` 迴圈隱式參考轉換。
+- **實機完整編譯與驗證**：於 Windows 11 + Qt 6.11.2（MinGW 13.1.0）完成 CMake/Ninja `RelWithDebInfo`（`-Wall -Wextra` **0 錯誤、0 警告**）、`qmake` Release 獨立建置（**0 錯誤、0 警告**）、`clang-tidy`（`bugprone-*,performance-*` 使用者程式碼零錯誤）、CTest **10/10 全數通過（10.78 秒）**，以及 Windows 原生 QPA＋FFmpeg 8.1／ffprobe 真實 MP4 輸出端對端驗證。 [開發者指南](../technical/ARCHITECTURE.md) · [實機驗證紀錄](../verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證)
+
 ## v2.3.2-beta
 
 - 時間軸以排序邊界二分搜尋吸附，保留 8 像素容許範圍、等距優先順序與拖曳字幕排除規則。

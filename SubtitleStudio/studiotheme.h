@@ -5,9 +5,13 @@
 #include <QPalette>
 #include <QString>
 
+// ============================================================================
+// StudioTheme：黑灰無縫 FILL 主題色票、調色盤與全域 QSS 樣式表
+// ============================================================================
+
 namespace StudioTheme {
 
-// Pure Neutral Black-Gray palette tokens (zero blue cast).
+// 純中性黑灰階色票常數（零藍偏色，確保影片預覽色彩判斷不受介面色溫干擾）。
 inline constexpr const char *kCanvas       = "#101010";
 inline constexpr const char *kWell         = "#141414";
 inline constexpr const char *kPanel        = "#1B1B1B";
@@ -23,7 +27,7 @@ inline constexpr const char *kText         = "#ECECEC";
 inline constexpr const char *kTextMuted    = "#A4A4A4";
 inline constexpr const char *kTextDim      = "#6A6A6A";
 
-// High-contrast vibrant peach-red for preview drag alignment/snap guide lines.
+// 預覽畫面拖曳吸附導線與安全區輔助線採用高對比桃亮紅色，與各軌道配色清楚區隔。
 inline QColor dragGuideColor() { return QColor(QStringLiteral("#FF3B6B")); }
 inline QColor playRowColor()   { return QColor(QStringLiteral("#2A2A2A")); }
 inline QColor successColor()   { return QColor(QStringLiteral("#22C55E")); }
@@ -35,6 +39,10 @@ QPalette palette();
 QString styleSheet();
 
 } // namespace StudioTheme
+
+// ============================================================================
+// StudioIcons：零外部 SVG 依賴之多 DPI 向量繪製圖示庫
+// ============================================================================
 
 namespace StudioIcons {
 
