@@ -60,7 +60,7 @@
               <item>
                 <widget class="QLabel" name="brand">
                   <property name="text">
-                    <string>SubtitleStudio</string>
+                    <string>Subtitle Studio</string>
                   </property>
                 </widget>
               </item>
@@ -88,14 +88,14 @@
               <item>
                 <widget class="QPushButton" name="newButton">
                   <property name="text">
-                    <string>新增字幕檔</string>
+                    <string>新增專案</string>
                   </property>
                 </widget>
               </item>
               <item>
                 <widget class="QPushButton" name="saveButton">
                   <property name="text">
-                    <string>儲存 SRT</string>
+                    <string>儲存專案</string>
                   </property>
                 </widget>
               </item>
@@ -506,17 +506,17 @@
     </action>
     <action name="actionNew">
       <property name="text">
-        <string>新增字幕檔</string>
+        <string>新增專案</string>
       </property>
     </action>
     <action name="actionSave">
       <property name="text">
-        <string>儲存 SRT</string>
+        <string>儲存專案</string>
       </property>
     </action>
     <action name="actionAddCue">
       <property name="text">
-        <string>新增一筆</string>
+        <string>新增字幕</string>
       </property>
     </action>
     <action name="actionRemoveCue">

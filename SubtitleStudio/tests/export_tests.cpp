@@ -291,7 +291,7 @@ struct ExportChecks {
                 check(!ok
                       && message.contains(validProbe
                                               ? QStringLiteral("已取消輸出")
-                                              : QStringLiteral("輸出影片編碼或像素格式無效")));
+                                              : QStringLiteral("輸出影片的 H.264 編碼或色彩格式（yuv420p）驗證失敗")));
                 ++completions;
             });
 

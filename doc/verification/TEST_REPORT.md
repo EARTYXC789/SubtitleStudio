@@ -33,6 +33,7 @@
 - **qmake + MinGW Make 建置**：獨立目錄執行 `qmake ../SubtitleStudio.pro CONFIG+=release` 與 `mingw32-make -j4 release` 產出 `SubtitleStudio.exe`，**0 錯誤、0 警告**。
 - **CTest 自動化測試套件**：**10/10 全數通過**（`week1_tests`、`week2_tests`、`week3_tests`、`week4_tests`、`gui_layout_tests`、`player_tests`、`track_tests`、`project_tests`、`undo_tests`、`export_tests`，含所有新增回歸測試）。
 - **Windows 原生 QPA + 真實 FFmpeg 8.1 端對端驗證**：實機視窗模式下執行 `player_tests.exe` 與端對端探針通過，涵蓋真實系統字型選單觸發、視訊解碼預覽、全螢幕切換還原、時間軸與清單右鍵互動、ffprobe 8.1 串流探測、透明 PNG + `ffconcat` 合成、H.264/AAC 編碼、完整錯誤即停解碼驗證與原子檔案提交。
+- **介面繁體中文化與人性化文案覆核**：確認 `main.cpp` 載入 Qt 內建 `qtbase_zh_TW.qm` 與全部 6 個 `.ui` 表單、對話框、選單及錯誤提示文案調整後，重新執行 CMake/Ninja（`-Wall -Wextra` 0 警告）、`qmake` Release 與 CTest **10/10（10.82 秒）**皆全數通過。
 - **保留事項**：使用者工作區既有的本機 `SubtitleStudio/tests/sample.srt` 修改依約保留且不納入提交；VFR 極端時間戳、HDR 色彩映射與無 Qt 環境 `windeployqt` 部署仍維持既有人工驗收範疇。
 
 ## v2.3.2-beta 靜態檢查

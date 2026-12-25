@@ -45,7 +45,7 @@
      </property>
      <item row="0" column="0">
       <widget class="QLabel" name="amountLabel">
-       <property name="text"><string>毫秒（負數提前，正數延後）</string></property>
+       <property name="text"><string>平移時間（毫秒，負數提前／正數延後）</string></property>
       </widget>
      </item>
      <item row="0" column="1">

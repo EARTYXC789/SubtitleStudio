@@ -107,7 +107,7 @@
       <item>
        <widget class="QLabel" name="scopeDescriptionLabel">
         <property name="text">
-         <string>保留會維持各筆原值。繼承會清除指定欄位的覆寫。</string>
+         <string>「維持不變」保留原設定；「自訂覆寫」指定新值；「改回沿用上層」清除本層自訂。</string>
         </property>
         <property name="wordWrap">
          <bool>true</bool>
@@ -149,7 +149,7 @@
         <item>
          <widget class="QLabel" name="sampleHintLabel">
           <property name="text">
-           <string>共用排版即時預覽（草稿變更同步反映於主預覽，取消不影響正式資料）</string>
+           <string>即時外觀預覽（調整時同步顯示於主畫面，按「取消」即還原）</string>
           </property>
           <property name="styleSheet">
            <string>color: #9A9A9A; font-size: 11px;</string>
@@ -473,7 +473,7 @@
      <item>
       <widget class="QPushButton" name="styleInheritAll">
        <property name="text">
-        <string>全部恢復繼承</string>
+        <string>全部改回沿用上層設定</string>
        </property>
       </widget>
      </item>

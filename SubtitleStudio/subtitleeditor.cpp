@@ -278,7 +278,7 @@ public:
             warnings.append(tr("示例字框超出範圍"));
         }
         if (!layout.fontSubstitutions.isEmpty()) {
-            warnings.append(tr("字型替代：%1").arg(layout.fontSubstitutions.join(QStringLiteral(", "))));
+            warnings.append(tr("系統找不到指定字型，改以替代字型顯示：%1").arg(layout.fontSubstitutions.join(QStringLiteral("、"))));
         }
         return warnings.join(QStringLiteral(" · "));
     }
@@ -660,14 +660,14 @@ void SubtitleEditor::State::editStyles(Scope scope)
         : (scope == Track ? tr("軌道樣式") : tr("選取字幕樣式")));
 
     ui.scopeTitleLabel->setText(scope == Project
-        ? tr("專案預設樣式（L1 專案層）")
+        ? tr("專案預設樣式（全域套用）")
         : (scope == Track
-            ? tr("軌道樣式覆寫（L2 軌道：%1）").arg(subtitleTrackLabel(trackBefore))
-            : tr("選取字幕樣式覆寫（L3 字幕 · 已選 %1 筆）").arg(before.size())));
+            ? tr("軌道專屬樣式（軌道：%1）").arg(subtitleTrackLabel(trackBefore))
+            : tr("單筆／多筆字幕樣式（已選 %1 筆）").arg(before.size())));
 
     ui.scopeDescriptionLabel->setText(scope == Project
-        ? tr("更新專案預設值（字級與距離使用 1080p 參考像素）。未覆寫的軌道與字幕將即時連動。")
-        : tr("繼承鏈：專案預設 → 軌道 → 字幕。「保留」維持原值，「覆寫」指定新值，「恢復繼承」清除覆寫。"));
+        ? tr("修改全專案的預設字幕外觀（字級與間距以 1080p 畫面為基準）；未單獨自訂的軌道與字幕會自動套用。")
+        : tr("套用優先序：單筆字幕 ＞ 所屬軌道 ＞ 專案預設。「維持不變」保留原設定，「自訂覆寫」指定新值，「改回沿用上層」清除本層自訂。"));
 
     auto *sample = new StyleSample(ui.sampleHost);
     ui.sampleHostLayout->addWidget(sample);
@@ -771,7 +771,7 @@ void SubtitleEditor::State::editStyles(Scope scope)
                 ++errorCount;
                 ++tabErrors[control.tabIndex];
                 if (firstInvalidMessage.isEmpty()) {
-                    firstInvalidMessage = tr("請檢查「%1」的值。").arg(QString::fromUtf8(prop.label));
+                    firstInvalidMessage = tr("「%1」的輸入格式或數值範圍不正確，請重新確認。").arg(QString::fromUtf8(prop.label));
                 }
             } else {
                 ++overrideCount;
@@ -797,17 +797,17 @@ void SubtitleEditor::State::editStyles(Scope scope)
         }
 
         ui.overrideCountBadge->setVisible(scope != Project && overrideCount > 0);
-        ui.overrideCountBadge->setText(tr("覆寫 %1").arg(overrideCount));
+        ui.overrideCountBadge->setText(tr("已自訂 %1 項").arg(overrideCount));
         ui.overrideCountBadge->setStyleSheet(
             QStringLiteral("background:#3A3A3A;border:1px solid #888888;color:#FFFFFF;padding:1px 6px;font-size:11px;"));
 
         ui.mixedCountBadge->setVisible(mixedCount > 0);
-        ui.mixedCountBadge->setText(tr("混合 %1").arg(mixedCount));
+        ui.mixedCountBadge->setText(tr("多筆不同 %1 項").arg(mixedCount));
         ui.mixedCountBadge->setStyleSheet(
             QStringLiteral("background:#30223E;border:1px solid #C084FC;color:#E9D5FF;padding:1px 6px;font-size:11px;"));
 
         ui.errorCountBadge->setVisible(errorCount > 0);
-        ui.errorCountBadge->setText(tr("錯誤 %1").arg(errorCount));
+        ui.errorCountBadge->setText(tr("格式有誤 %1 項").arg(errorCount));
         ui.errorCountBadge->setStyleSheet(
             QStringLiteral("background:#3E1919;border:1px solid #EF4444;color:#FCA5A5;padding:1px 6px;font-size:11px;"));
 
@@ -886,13 +886,13 @@ void SubtitleEditor::State::editStyles(Scope scope)
         const bool isOverridden = (scope != Project) && original.first().contains(key);
 
         modeCombo->addItem(isMixed
-            ? tr("保留（混合）")
+            ? tr("維持不變（多筆不同）")
             : (scope == Project
-                ? tr("保留")
-                : (isOverridden ? tr("保留（覆寫）") : tr("保留（繼承）"))));
-        modeCombo->addItem(scope == Project ? tr("修改") : tr("覆寫"));
+                ? tr("維持不變")
+                : (isOverridden ? tr("維持不變（已自訂）") : tr("維持不變（沿用上層）"))));
+        modeCombo->addItem(scope == Project ? tr("修改此項") : tr("自訂覆寫"));
         if (scope != Project) {
-            modeCombo->addItem(tr("恢復繼承"));
+            modeCombo->addItem(tr("改回沿用上層"));
         }
         line->addWidget(modeCombo);
 
@@ -1013,7 +1013,7 @@ void SubtitleEditor::State::copy()
     styleClipboard = SubtitleStyles::all(
         SubtitleStyles::resolveLayered(w.projectStyle, owner->styleOverride, item.styleOverride));
     updateActions();
-    message(tr("已複製解析後的字幕樣式。"));
+    message(tr("已複製目前字幕的完整外觀樣式。"));
 }
 
 void SubtitleEditor::State::paste()
@@ -1077,7 +1077,7 @@ void SubtitleEditor::State::editPlacement()
     if (!initial.manual && currentBox) {
         initial = placementAtBox(initial, currentBox->rect, reference);
     } else if (!initial.manual) {
-        message(tr("請先將播放位置移至此自動字幕。"));
+        message(tr("此字幕目前為自動排版，請先將播放位置移至此字幕出現的時間點，以便量測實際位置。"));
         return;
     }
     initial.manual = edited.placement.manual;
@@ -1136,7 +1136,7 @@ void SubtitleEditor::State::editPlacement()
         const bool legalWidth = (widthVal == 0.0 || widthVal >= SubtitlePlacement::minimumWidth);
         setSpinInvalid(ui.placementWidth, !legalWidth);
         ui.buttonBox->button(QDialogButtonBox::Ok)->setEnabled(legalWidth);
-        ui.placementStatus->setText(legalWidth ? QString() : tr("固定寬度至少為影片寬度的 0.02。"));
+        ui.placementStatus->setText(legalWidth ? QString() : tr("指定寬度不可小於影片總寬度的 2%（0.02）。"));
         ui.placementStatus->setVisible(!legalWidth);
         ui.placementStatus->setStyleSheet(legalWidth
             ? QString()
@@ -1162,13 +1162,13 @@ void SubtitleEditor::State::editPlacement()
             if (fittedRect) {
                 const SubtitlePlacement clamped = placementAtBox(p, *fittedRect, reference);
                 if (std::abs(clamped.x - p.x) > precision || std::abs(clamped.y - p.y) > precision) {
-                    ui.placementStatus->setText(tr("字框會保持在影片內。儲存時採用可見位置。"));
+                    ui.placementStatus->setText(tr("字幕位置已超出畫面邊緣，儲存時將自動調整回畫面內。"));
                     ui.placementStatus->setStyleSheet(
                         QStringLiteral("background:#362B12;border:1px solid #85681C;color:#FDE047;padding:4px 8px;"));
                     ui.placementStatus->setVisible(true);
                 }
             } else {
-                ui.placementStatus->setText(tr("內容超出文字範圍，請調整區域或樣式。"));
+                ui.placementStatus->setText(tr("字幕文字超出指定區域大小，請放寬區域寬高或縮小字級。"));
                 ui.placementStatus->setStyleSheet(
                     QStringLiteral("background:#3E1919;border:1px solid #993333;color:#FCA5A5;padding:4px 8px;"));
                 ui.placementStatus->setVisible(true);
@@ -1271,7 +1271,7 @@ void SubtitleEditor::State::scaleSelection()
     bool accepted = false;
     const int percent = QInputDialog::getInt(&w,
                                              tr("等比例調整字級"),
-                                             tr("百分比（共同限制在 12–96 字級）"),
+                                             tr("縮放百分比（所有選取字幕字級將維持在 12–96 之間）"),
                                              100, 1, 800, 1, &accepted);
     clearDrafts();
     if (accepted) {
@@ -1676,7 +1676,7 @@ QVector<PositionedCue> SubtitleEditor::State::positions(const QVector<SubtitleIt
         }
 
         if (!measuredRect) {
-            message(tr("選取項目含目前無法量測的字幕。請顯示所選自動字幕或先調整溢出文字。"));
+            message(tr("部分選取的自動字幕目前不在畫面上或已超出範圍，無法計算位置。請先移至該字幕時間點或縮小字級。"));
             return {};
         }
 
@@ -2051,7 +2051,7 @@ void SubtitleEditor::State::align(Arrangement direction)
         }
         const qreal gap = (boxExtent(group) - occupiedLength) / qreal(seed.size() - 1);
         if (gap < -precision) {
-            message(tr("字幕範圍不足以分布成非重疊的等距間隔。"));
+            message(tr("可用畫面空間不足，無法在不重疊的情況下將所選字幕等距分布。"));
             return;
         }
 

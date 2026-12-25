@@ -15,7 +15,10 @@
 - **全專案易讀排版重構、繁體中文註解與零警告清理**：
   - 統一全部 **19 個正式 `.h/.cpp` 檔案**與 **10 個測試檔案**為清晰的區塊標題、4 空白縮排、早退守衛（Guard Clauses）與具名區域變數排版，並補齊說明設計原因、時間單位（ms／us／PTS）、座標系與執行緒生命週期的臺灣繁體中文註解。
   - 消除全部 `-Wall -Wextra` 編譯警告（含 Qt 6.11 `QImage::mirrored` 棄用分支改用 `flipped(Qt::Horizontal)`、聚合初始化補齊 `{}`、64 位元乘法防溢位、`~MainWindow()` 析構前取消背景 `mediaProbe`）以及 `clang-tidy` 檢出的 `QJsonArray` 迴圈隱式參考轉換。
-- **實機完整編譯與驗證**：於 Windows 11 + Qt 6.11.2（MinGW 13.1.0）完成 CMake/Ninja `RelWithDebInfo`（`-Wall -Wextra` **0 錯誤、0 警告**）、`qmake` Release 獨立建置（**0 錯誤、0 警告**）、`clang-tidy`（`bugprone-*,performance-*` 使用者程式碼零錯誤）、CTest **10/10 全數通過（10.78 秒）**，以及 Windows 原生 QPA＋FFmpeg 8.1／ffprobe 真實 MP4 輸出端對端驗證。 [開發者指南](../technical/ARCHITECTURE.md) · [實機驗證紀錄](../verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證)
+- **全介面繁體中文化與人性化文案潤飾**：
+  - 於 `main.cpp` 自動載入 Qt 內建 `qtbase_zh_TW.qm` 翻譯檔，使系統標準訊息框按鈕（確定／取消／儲存／捨棄／是／否）、色盤、字型選擇器與文字框右鍵選單全面呈現自然繁體中文。
+  - 潤飾 6 個 `.ui` 表單與所有執行期提示、選單與錯誤訊息：補齊 `Subtitle Studio 專案檔 (*.ssp)`／`MP4 影片 (*.mp4)` 檔案篩選器中文化，將 `L1/L2/L3`、`DAR`、`ms / px`、`stream index`、`Track ID`、`原子替換`、`保留／覆寫／恢復繼承` 等偏開發者用語改寫為一般使用者直覺易懂的中文敘述，並修正輸出摘要錯字（「提線」→「輔助線」）與空音軌標籤尾端多餘分隔點。
+- **實機完整編譯與驗證**：於 Windows 11 + Qt 6.11.2（MinGW 13.1.0）完成 CMake/Ninja `RelWithDebInfo`（`-Wall -Wextra` **0 錯誤、0 警告**）、`qmake` Release 獨立建置（**0 錯誤、0 警告**）、`clang-tidy`（`bugprone-*,performance-*` 使用者程式碼零錯誤）、CTest **10/10 全數通過（10.82 秒）**，以及 Windows 原生 QPA＋FFmpeg 8.1／ffprobe 真實 MP4 輸出端對端驗證。 [開發者指南](../technical/ARCHITECTURE.md) · [實機驗證紀錄](../verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證)
 
 ## v2.3.2-beta
 

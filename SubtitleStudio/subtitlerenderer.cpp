@@ -802,7 +802,7 @@ SubtitleOverlay::Result SubtitleOverlay::prepare(const QString &directory,
             // QPainter 使用預乘 Alpha 繪製，寫出 PNG 前須轉為非預乘 RGBA 供 FFmpeg alpha=straight 疊加。
             frame = frame.convertToFormat(QImage::Format_RGBA8888);
             if (frame.isNull()) {
-                return {false, QStringLiteral("無法配置字幕 RGBA 轉換記憶體")};
+                return {false, QStringLiteral("記憶體不足，無法建立透明字幕影像")};
             }
 
             imageName = QStringLiteral("caption-%1.png").arg(cachedImages.size());

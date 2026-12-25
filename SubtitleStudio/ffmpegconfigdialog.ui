@@ -38,7 +38,7 @@
    <item>
     <widget class="QLabel" name="hintLabel">
      <property name="text">
-      <string>指定 FFmpeg 執行檔路徑（留空則自動從系統 PATH 搜尋）。套用後將立即重新探測目前影片。</string>
+      <string>請指定 FFmpeg 執行檔位置（留空則自動從系統環境變數 PATH 尋找）。套用後將立即重新讀取目前影片的規格與音軌。</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>
@@ -58,7 +58,7 @@
      <item>
       <widget class="QLineEdit" name="executableEdit">
        <property name="placeholderText">
-        <string>留空使用 PATH</string>
+        <string>留空則自動從系統 PATH 尋找</string>
        </property>
       </widget>
      </item>

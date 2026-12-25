@@ -254,12 +254,12 @@ bool ProjectFile::decode(const QByteArray &bytes,
 {
     error.clear();
     const auto fail = [&error]() {
-        error = QStringLiteral("專案資料無效，或不支援此 Schema（支援 1 與 2）。");
+        error = QStringLiteral("專案檔案格式無效，或不支援此專案版本（僅支援 Schema 1 與 2）。");
         return false;
     };
 
     if (bytes.size() > maxProjectBytes) {
-        error = QStringLiteral("專案 JSON 超過 128 MiB 上限。");
+        error = QStringLiteral("專案檔案過大（超過 128 MB 上限），無法載入。");
         return false;
     }
     // 拒絕損毀的 UTF-8 位元組序列，避免靜默轉成替代字元寫回專案。
@@ -552,7 +552,7 @@ bool SrtFileHandler::load(const QString &path, QVector<SubtitleItem> &items, QSt
     // 嚴格驗證 UTF-8 完整性，拒絕將錯誤編碼靜默替換為亂碼字元。
     QString content = QString::fromUtf8(bytes);
     if (content.toUtf8() != bytes) {
-        error = QStringLiteral("檔案不是有效的 UTF-8，請先轉換編碼後再匯入。");
+        error = QStringLiteral("字幕檔不是有效的 UTF-8 編碼，請先轉存為 UTF-8 後再匯入。");
         return false;
     }
     if (content.startsWith(QChar(0xfeff))) {

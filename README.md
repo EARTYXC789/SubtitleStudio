@@ -4,7 +4,7 @@ Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑�
 
 ## 目前版本
 
-- **實機除錯、熱路徑優化與易讀重構（v2.3.3-beta）**：修復快捷字型選單、退出全螢幕版面順序、時間軸刻度間隙右鍵、清單跨鎖定軌右鍵與影片輸出同名資料夾判斷等 5 項錯誤；消除樣式覆寫與比對的 `QVariant` 裝箱及時間軸全量繪製掃描，10,000 筆重疊字幕拖曳預覽重繪由 `3,334 ms` 降至 `114 ms`（**29.2 倍加速**），CMake 共用靜態函式庫將建置步驟由 ~195 降至 59；全專案 19 個核心檔與 10 個測試檔統一易讀排版與繁體中文註解，通過 CMake／`qmake` 零警告建置、CTest **10/10** 與 FFmpeg 8.1 實機驗證。 [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證)
+- **實機除錯、熱路徑優化、易讀重構與人性化中文化（v2.3.3-beta）**：修復快捷字型選單、退出全螢幕版面順序、時間軸刻度間隙右鍵、清單跨鎖定軌右鍵與影片輸出同名資料夾判斷等 5 項錯誤；消除樣式覆寫與比對的 `QVariant` 裝箱及時間軸全量繪製掃描，10,000 筆重疊字幕拖曳預覽重繪由 `3,334 ms` 降至 `114 ms`（**29.2 倍加速**），CMake 共用靜態函式庫將建置步驟由 ~195 降至 59；全專案 19 個核心檔與 10 個測試檔統一易讀排版與繁體中文註解，並全面載入 Qt 繁體中文翻譯與潤飾介面／錯誤文案；通過 CMake／`qmake` 零警告建置、CTest **10/10** 與 FFmpeg 8.1 實機驗證。 [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證)
 - **黑灰無縫 FILL 工作區與傳統選單列**：整合純中性黑灰主題（`studiotheme`）與多 DPI 向量圖示（`studioicons`），面板以 0px 邊距填滿視窗；保留「檔案・編輯・字幕・軌道」傳統選單列與全部既有快捷鍵。
 - **獨立 `.ui` 對話框模組化**：將樣式設定、定位與文字區域、影片輸出、FFmpeg 設定、批次平移時間拆分為 5 個獨立 `.ui` 檔（支援 Qt Designer 編輯與 CMake／qmake 雙建置）。
 - **預覽互動與視覺回饋**：影片預覽、字幕清單與時間軸以穩定 cue ID 共用選取；拖曳時選取外框保留原本軌道配色，畫面吸附導線與安全區輔助線採桃亮紅色（`#FF3B6B`）；支援控制點縮放、全螢幕、操作取消與復原／重做。
@@ -20,7 +20,7 @@ Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑�
 
 | 版本 | 主要變更 | 開發／驗收日誌 |
 | --- | --- | --- |
-| **v2.3.3-beta** | 修復 5 項執行期錯誤、10,000 筆重疊拖曳預覽提速 29.2 倍、CMake 共用靜態庫優化、全專案易讀排版與繁體中文註解重構、CMake／qmake 零警告與 CTest 10/10＋FFmpeg 8.1 實機驗證 | [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證) |
+| [v2.3.3-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.3-beta) | 修復 5 項執行期錯誤、10,000 筆重疊拖曳預覽提速 29.2 倍、CMake 共用靜態庫優化、全專案易讀排版與繁體中文註解重構、介面與系統對話框人性化中文化、CMake／qmake 零警告與 CTest 10/10＋FFmpeg 8.1 實機驗證 | [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證) |
 | [v2.3.2-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.2-beta) | 時間軸吸附與命中索引、預覽順位查表、邊界防護、繁體中文註解與回歸案例 | [靜態檢查](doc/verification/TEST_REPORT.md#v232-beta-靜態檢查) |
 | [v2.3.1-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.1-beta) | 可讀性改善、共用字幕邏輯、減少重複的資料處理 | [靜態檢查](doc/verification/TEST_REPORT.md#v231-beta-靜態檢查) |
 | [v2.3.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.0-beta) | 正式原始碼高內聚整併（32 → 19 個 `.h/.cpp`，移除 13 個微型檔、保留 6 個 `.ui`）、清理舊 `qmake` 殘留物、CMake／qmake／CTest 10/10 全數通過 | [測試紀錄](doc/verification/TEST_REPORT.md#v230-beta-模組整併與回歸驗證) |

@@ -147,7 +147,7 @@ QString VideoExporter::normalizedTarget(const QString &path)
 QString VideoExporter::targetError(const ExportSettings &s)
 {
     if (s.target.isEmpty() || !s.target.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive)) {
-        return QStringLiteral("輸出路徑必須使用 .mp4");
+        return QStringLiteral("輸出檔名必須為 .mp4 格式");
     }
 
     const QFileInfo target(s.target);
@@ -156,12 +156,12 @@ QString VideoExporter::targetError(const ExportSettings &s)
     if (fileName.contains(QLatin1Char(':'))
         || fileName.endsWith(QLatin1Char(' '))
         || fileName.endsWith(QLatin1Char('.'))) {
-        return QStringLiteral("輸出檔名不支援 Windows 資料流或尾端空白／句點");
+        return QStringLiteral("輸出檔名不可包含冒號資料流（:）或以空白、句點結尾");
     }
 #endif
 
     if (target.isSymLink() || target.isDir()) {
-        return QStringLiteral("輸出目標不可為符號連結或資料夾");
+        return QStringLiteral("輸出位置必須是檔案，不可指向資料夾或捷徑連結");
     }
     if (sameFile(s.source, s.target)) {
         return QStringLiteral("不得覆寫來源影片");
@@ -293,7 +293,7 @@ bool parseProbeDocument(const QJsonDocument &document,
 {
     error.clear();
     if (!document.isObject()) {
-        error = QStringLiteral("ffprobe 回傳無效 JSON");
+        error = QStringLiteral("無法解析影片資訊（ffprobe 回傳格式異常）");
         return false;
     }
 
@@ -354,7 +354,7 @@ bool parseProbeDocument(const QJsonDocument &document,
         const int roundedAngle = qRound(rotation);
         const int angle = (roundedAngle % 360 + 360) % 360;
         if (angle % 90 != 0 || std::abs(rotation - roundedAngle) > 0.01) {
-            error = QStringLiteral("暫不支援非直角旋轉影片");
+            error = QStringLiteral("暫不支援非 90° 倍數旋轉角度的影片");
             return false;
         }
 
@@ -386,7 +386,7 @@ bool parseProbeDocument(const QJsonDocument &document,
     }
 
     if (info.videoStream < 0) {
-        error = QStringLiteral("無法確認預覽對應唯一影片流。請使用單一影片流的來源；封面圖片不作為影片。");
+        error = QStringLiteral("偵測到多個視訊軌道，無法確認與預覽畫面對應的影片流，請改用僅含單一視訊軌的影片檔。");
         return false;
     }
 
@@ -518,7 +518,7 @@ VideoExporter::VideoExporter(QObject *parent)
 
     connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError procError) {
         if (procError == QProcess::FailedToStart) {
-            complete(false, QStringLiteral("外部工具無法啟動：") + process.errorString());
+            complete(false, QStringLiteral("無法啟動 FFmpeg／ffprobe 工具：") + process.errorString());
         }
     });
 
@@ -625,7 +625,7 @@ void VideoExporter::processFinished(int code, QProcess::ExitStatus exitStatus)
         return;
     }
     if (!sourceUnchanged()) {
-        complete(false, QStringLiteral("來源影片已變更，請重新探測及確認音軌"));
+        complete(false, QStringLiteral("來源影片檔案已變更，請重新讀取影片資訊並確認音軌後再輸出"));
         return;
     }
 
@@ -638,7 +638,7 @@ void VideoExporter::processFinished(int code, QProcess::ExitStatus exitStatus)
     case Stage::Encoders:
         if (!capabilities.contains("libx264")
             || (settings.audioStream >= 0 && !capabilities.contains(" aac "))) {
-            complete(false, QStringLiteral("FFmpeg 缺少 libx264 或 AAC 編碼器"));
+            complete(false, QStringLiteral("目前的 FFmpeg 缺少 H.264（libx264）或 AAC 編碼器，請更換完整版 FFmpeg"));
             return;
         }
         stage = Stage::Filters;
@@ -650,7 +650,7 @@ void VideoExporter::processFinished(int code, QProcess::ExitStatus exitStatus)
             || !capabilities.contains(" format ")
             || !capabilities.contains(" pad ")
             || !capabilities.contains(" setdar ")) {
-            complete(false, QStringLiteral("FFmpeg 缺少 overlay、format、pad 或 setdar 濾鏡"));
+            complete(false, QStringLiteral("目前的 FFmpeg 缺少必要的影像合成濾鏡（overlay／format／pad／setdar），請更換完整版 FFmpeg"));
             return;
         }
         reportProgress(5);
@@ -660,7 +660,7 @@ void VideoExporter::processFinished(int code, QProcess::ExitStatus exitStatus)
     case Stage::Encoding:
         encodedFrames = processFrames;
         stage = Stage::OutputProbe;
-        emit statusChanged(QStringLiteral("驗證容器與串流資訊（完整讀取在解碼階段進行）…"));
+        emit statusChanged(QStringLiteral("正在檢查輸出影片格式與串流資訊…"));
         reportProgress(76);
         launch({
             QStringLiteral("-v"), QStringLiteral("error"),
@@ -710,7 +710,7 @@ void VideoExporter::finishSourceProbe()
         return;
     }
     if (!media.matchesSourceVideo(settings.confirmedMedia)) {
-        complete(false, QStringLiteral("影片流、音軌或時間基準已變更，請重新讀取來源資訊後再輸出"));
+        complete(false, QStringLiteral("來源影片的視訊軌、音軌或時間規格已變更，請重新讀取影片資訊後再輸出"));
         return;
     }
 
@@ -733,7 +733,7 @@ void VideoExporter::finishSourceProbe()
     settings.audioStream = -1;
     if (settings.selectedAudioStream >= 0) {
         if (!media.audioStreams.contains(settings.selectedAudioStream)) {
-            complete(false, QStringLiteral("選取的音訊 stream index 不存在或無效，請重新讀取音軌"));
+            complete(false, QStringLiteral("所選音軌已不存在或無效，請重新讀取影片音軌後再選擇"));
             return;
         }
         settings.audioStream = settings.selectedAudioStream;
@@ -743,7 +743,7 @@ void VideoExporter::finishSourceProbe()
 
     reportProgress(3);
     stage = Stage::Encoders;
-    emit statusChanged(QStringLiteral("檢查 FFmpeg…"));
+    emit statusChanged(QStringLiteral("正在檢查 FFmpeg 編碼環境…"));
     launch({QStringLiteral("-hide_banner"), QStringLiteral("-encoders")});
 }
 
@@ -793,7 +793,7 @@ void VideoExporter::finishOutputProbe()
         return;
     }
     if (!validVideoCodec) {
-        complete(false, QStringLiteral("輸出影片編碼或像素格式無效"));
+        complete(false, QStringLiteral("輸出影片的 H.264 編碼或色彩格式（yuv420p）驗證失敗"));
         return;
     }
 
@@ -804,7 +804,7 @@ void VideoExporter::finishOutputProbe()
     }
 
     stage = Stage::Decode;
-    emit statusChanged(QStringLiteral("完整解碼驗證中，可取消；進度依已解碼時間計算…"));
+    emit statusChanged(QStringLiteral("正在進行完整解碼驗證，確保影片可正常播放（可隨時取消）…"));
     reportProgress(80);
     launch({
         QStringLiteral("-abort_on"), QStringLiteral("empty_output+empty_output_stream"),
@@ -944,7 +944,7 @@ QString VideoExporter::successMessage() const
 {
     return sourceMedia.hasVideoDuration
         ? QStringLiteral("影片輸出完成")
-        : QStringLiteral("影片輸出完成（來源影片流時長未知，已執行完整解碼與影格數驗證）");
+        : QStringLiteral("影片輸出完成（已通過完整解碼與影格數量驗證）");
 }
 
 bool VideoExporter::targetUnchanged() const
@@ -980,7 +980,7 @@ void VideoExporter::commitOutput(CommitMode mode)
     }
 
     stage = Stage::Commit;
-    emit statusChanged(QStringLiteral("提交影片…"));
+    emit statusChanged(QStringLiteral("正在安全寫入最終影片檔案…"));
     reportProgress(98);
 
     // 進度通知訊號可能觸發模態對話框處理巢狀事件（例如按下取消），返回後須重新確認工作與檔案狀態。
@@ -992,7 +992,7 @@ void VideoExporter::commitOutput(CommitMode mode)
         return;
     }
     if (!sourceUnchanged()) {
-        complete(false, QStringLiteral("來源影片已變更，請重新探測及確認音軌"));
+        complete(false, QStringLiteral("來源影片檔案已變更，請重新讀取影片資訊並確認音軌後再輸出"));
         return;
     }
     if (!targetUnchanged()) {
@@ -1016,7 +1016,7 @@ void VideoExporter::commitOutput(CommitMode mode)
         }
 #endif
         if (!publicationSucceeded) {
-            complete(false, QStringLiteral("無法安全提交新目標，檔案可能已出現或檔案系統不支援原子提交"));
+            complete(false, QStringLiteral("無法安全寫入新檔案，目標可能已存在或此磁碟不支援安全替換"));
             return;
         }
         published = true;
@@ -1051,7 +1051,7 @@ void VideoExporter::commitOutput(CommitMode mode)
                          reinterpret_cast<LPCWSTR>(settings.target.utf16()),
                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0);
         if (!moved) {
-            complete(false, QStringLiteral("原子替換失敗；既有目標保留，請檢查權限或其他程式的檔案鎖定"));
+            complete(false, QStringLiteral("替換既有檔案失敗（已保留原檔），請檢查寫入權限或確認該檔案未被其他程式開啟"));
             return;
         }
         published = true;
@@ -1068,7 +1068,7 @@ void VideoExporter::commitOutput(CommitMode mode)
         const QByteArray fromPath = QFile::encodeName(tempOutput);
         const QByteArray toPath = QFile::encodeName(settings.target);
         if (std::rename(fromPath.constData(), toPath.constData()) != 0) {
-            complete(false, QStringLiteral("原子替換失敗，既有目標保留"));
+            complete(false, QStringLiteral("替換既有檔案失敗，已保留原始檔案"));
             return;
         }
         published = true;
@@ -1162,7 +1162,7 @@ void VideoExporter::launch(const QStringList &args)
         return;
     }
     if ((stage == Stage::SourceProbe || stage == Stage::Encoding) && !sourceUnchanged()) {
-        complete(false, QStringLiteral("來源影片已變更，請重新探測及確認音軌"));
+        complete(false, QStringLiteral("來源影片檔案已變更，請重新讀取影片資訊並確認音軌後再輸出"));
         return;
     }
 
@@ -1235,7 +1235,7 @@ void VideoExporter::start(const ExportSettings &s,
     settings.executable = resolveExecutable(s.executable);
     if (settings.executable.isEmpty()) {
         complete(false,
-                 QStringLiteral("找不到 FFmpeg。請安裝含 libx264、AAC 的 FFmpeg，加入 PATH 或在輸出設定指定執行檔。參閱 doc/guide/README.md。"));
+                 QStringLiteral("找不到 FFmpeg。請安裝完整版 FFmpeg（含 H.264 與 AAC 支援），加入系統 PATH 或於「設定 FFmpeg」指定執行檔位置。"));
         return;
     }
 
@@ -1265,13 +1265,13 @@ void VideoExporter::start(const ExportSettings &s,
     trackSnapshot = tracks;
     probeExecutable = resolveProbe(settings.executable);
     if (probeExecutable.isEmpty()) {
-        complete(false, QStringLiteral("找不到 ffprobe，請安裝與 FFmpeg 相同套件並加入 PATH 或放在同一資料夾"));
+        complete(false, QStringLiteral("找不到媒體檢查工具 ffprobe，請確認已將 ffprobe 與 ffmpeg 放在同一資料夾或加入系統 PATH"));
         return;
     }
 
     probedSource = sourceSnapshot(settings.source);
     if (!probedSource.isValid() || probedSource != s.confirmedMedia.source) {
-        complete(false, QStringLiteral("來源影片已變更，請重新探測及確認音軌"));
+        complete(false, QStringLiteral("來源影片檔案已變更，請重新讀取影片資訊並確認音軌後再輸出"));
         return;
     }
 
@@ -1355,7 +1355,7 @@ void VideoExporter::prepareSubtitles()
             return;
         }
         if (!sourceUnchanged()) {
-            complete(false, QStringLiteral("來源影片已變更，請重新探測及確認音軌"));
+            complete(false, QStringLiteral("來源影片檔案已變更，請重新讀取影片資訊並確認音軌後再輸出"));
             return;
         }
 
@@ -1449,7 +1449,7 @@ void VideoExporter::inspect(const QString &source,
 
     probeExecutable = resolveProbe(settings.executable);
     if (probeExecutable.isEmpty()) {
-        complete(false, QStringLiteral("找不到 FFmpeg／ffprobe，請設定完整套件位置後重新讀取音軌"));
+        complete(false, QStringLiteral("找不到 FFmpeg 或 ffprobe，請於設定中指定完整套件路徑後重新讀取影片資訊"));
         return;
     }
 

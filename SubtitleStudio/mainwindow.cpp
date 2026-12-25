@@ -646,7 +646,7 @@ void MainWindow::updateMediaAlertBar()
         mediaAlertRelinkButton->setVisible(true);
         mediaAlertFfmpegButton->setVisible(false);
     } else {
-        mediaAlertLabel->setText(tr("影片輸出探測異常：%1").arg(media->error));
+        mediaAlertLabel->setText(tr("無法準備影片輸出：%1").arg(media->error));
         mediaAlertRelinkButton->setVisible(media->error.contains(tr("重新連結")));
         mediaAlertFfmpegButton->setVisible(true);
     }
@@ -659,7 +659,7 @@ void MainWindow::updateState()
     setWindowModified(modified);
     ui->subtitleCount->setText(tr("%1 筆").arg(subtitles.size()));
     ui->statusBar->showMessage(
-        tr("%1 | %2 段字幕 | UTF-8")
+        tr("%1 ｜ 共 %2 筆字幕 ｜ UTF-8 編碼")
             .arg(currentPath.isEmpty() ? tr("未命名") : currentPath)
             .arg(subtitles.size()));
 
@@ -892,7 +892,7 @@ void MainWindow::editCell(int tableRow, int column)
         QMessageBox::warning(
             this,
             tr("字幕格式錯誤"),
-            tr("時間格式為 HH:mm:ss,zzz，開始不得為負、結束須晚於開始，且不得建立新的影片超界時間；字幕不可包含空白分隔行。"));
+            tr("時間格式請輸入「時:分:秒,毫秒」（例如 00:01:23,450），結束時間須晚於開始時間且不可超出影片總長度，字幕內容不可包含空白行。"));
     } else if (candidate.startMs != subtitles[row].startMs
                || candidate.endMs != subtitles[row].endMs
                || candidate.text != subtitles[row].text
@@ -963,7 +963,7 @@ bool MainWindow::saveFile(bool saveAs)
     QString path = currentPath;
     if (saveAs || path.isEmpty()) {
         path = QFileDialog::getSaveFileName(this, tr("儲存專案"), path,
-                                            tr("Subtitle Studio Project (*.ssp)"));
+                                            tr("Subtitle Studio 專案檔 (*.ssp)"));
         if (path.isEmpty()) {
             return false;
         }
@@ -1017,7 +1017,7 @@ void MainWindow::newFile()
 void MainWindow::openProject()
 {
     const QString path = QFileDialog::getOpenFileName(this, tr("開啟專案"), {},
-                                                      tr("Subtitle Studio Project (*.ssp)"));
+                                                      tr("Subtitle Studio 專案檔 (*.ssp)"));
     if (path.isEmpty()) {
         return;
     }
@@ -1046,8 +1046,8 @@ void MainWindow::openProject()
     if (legacySchema1) {
         QMessageBox::information(
             this,
-            tr("Schema 1 專案"),
-            tr("儲存時會使用 Schema 2。舊版 Subtitle Studio 可能無法開啟 Schema 2，可使用「另存專案」保留原檔。"));
+            tr("舊版專案格式提醒"),
+            tr("此檔案為舊版專案格式（Schema 1），儲存時將自動升級為新版格式（Schema 2）。若需保留給舊版程式開啟，建議先使用「另存專案」另存新檔。"));
     }
     if (!videoPath.isEmpty() && !QFileInfo::exists(videoPath)) {
         QMessageBox::information(
@@ -1100,7 +1100,7 @@ void MainWindow::exportFile()
     if (QMessageBox::warning(
             this,
             tr("SRT 格式限制"),
-            tr("將依開始時間、軌道順序及穩定 ID 匯出全部字幕，包含未啟用影片輸出的軌道。SRT 僅保存文字與時間。"),
+            tr("SRT 格式僅能保存文字與時間（不包含樣式、位置與軌道分層）。系統將依時間與軌道順序匯出全部軌道的字幕，包含未勾選影片輸出的軌道。"),
             QMessageBox::Save | QMessageBox::Cancel,
             QMessageBox::Cancel) != QMessageBox::Save) {
         return;
@@ -1203,7 +1203,7 @@ void MainWindow::removeSubtitle()
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (exporter && exporter->busy()) {
-        if (QMessageBox::question(this, tr("正在輸出"), tr("取消輸出？清理完成後請再次關閉。"))
+        if (QMessageBox::question(this, tr("正在輸出影片"), tr("目前正在輸出影片，要中止輸出嗎？待暫存檔清理完成後再關閉視窗。"))
             == QMessageBox::Yes) {
             exporter->cancel();
         }
@@ -1314,7 +1314,7 @@ void MainWindow::setupPlayer()
     previewGuides = new QToolButton(this);
     previewGuides->setObjectName(QStringLiteral("previewGuides"));
     previewGuides->setText(tr("編輯外框"));
-    previewGuides->setToolTip(tr("關閉編輯外框即可查看輸出字幕樣式"));
+    previewGuides->setToolTip(tr("取消勾選即可切換為「純輸出預覽」，檢視實際壓製到影片中的最終畫面"));
     previewGuides->setCheckable(true);
     previewGuides->setChecked(true);
     ui->playbackButtonsLayout->addWidget(previewGuides);
@@ -1877,9 +1877,9 @@ void MainWindow::toggleFullscreen()
 
         auto *restoreBtn = new QToolButton(hudBar);
         restoreBtn->setIcon(StudioIcons::icon(StudioIcons::Glyph::Restore));
-        restoreBtn->setText(tr("還原 (Esc)"));
+        restoreBtn->setText(tr("退出全螢幕 (Esc)"));
         restoreBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        restoreBtn->setToolTip(tr("還原預覽 (Esc)"));
+        restoreBtn->setToolTip(tr("退出全螢幕預覽 (Esc)"));
         restoreBtn->setAccessibleName(restoreBtn->toolTip());
 
         controls->addWidget(fullscreenTimeLabel);
@@ -1961,16 +1961,16 @@ void MainWindow::setupTimeline()
         timelineOptions->addWidget(btn);
         return btn;
     };
-    trackVisibleChip = makeFlagChip("trackFlagVisible", tr("顯示"), "on", tr("預覽顯示目前軌道（影響編輯預覽）"));
-    trackLockedChip  = makeFlagChip("trackFlagLocked", tr("未鎖定"), "lock", tr("鎖定目前軌道（禁止編輯變更）"));
-    trackExportChip  = makeFlagChip("trackFlagExport", tr("輸出"), "export", tr("影片輸出目前軌道（影響純輸出預覽與 MP4）"));
+    trackVisibleChip = makeFlagChip("trackFlagVisible", tr("顯示"), "on", tr("切換是否在預覽畫面中顯示此軌道"));
+    trackLockedChip  = makeFlagChip("trackFlagLocked", tr("未鎖定"), "lock", tr("鎖定此軌道，防止誤改或誤刪字幕"));
+    trackExportChip  = makeFlagChip("trackFlagExport", tr("輸出"), "export", tr("切換輸出 MP4 影片時是否包含此軌道字幕"));
 
     trackStyleButton = new QToolButton(controlBar);
     trackStyleButton->setObjectName(QStringLiteral("trackStyleButton"));
     trackStyleButton->setText(tr("軌道樣式"));
     trackStyleButton->setIcon(StudioIcons::icon(StudioIcons::Glyph::Style, 14));
     trackStyleButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    trackStyleButton->setToolTip(tr("設定目前軌道樣式覆寫"));
+    trackStyleButton->setToolTip(tr("自訂目前軌道的專屬字型與外觀樣式"));
     timelineOptions->addWidget(trackStyleButton);
 
     trackMenu = menuBar()->addMenu(tr("軌道"));
@@ -1996,9 +1996,9 @@ void MainWindow::setupTimeline()
 
     addTrackButton(tr("新增軌道"), QStringLiteral("addTrackButton"), StudioIcons::Glyph::Add,
                    [this]() { addTrack(); });
-    addTrackButton(tr("上移"), QStringLiteral("raiseTrackButton"), StudioIcons::Glyph::Up,
+    addTrackButton(tr("軌道上移"), QStringLiteral("raiseTrackButton"), StudioIcons::Glyph::Up,
                    [this]() { moveTrack(trackSelector->currentData().toULongLong(), -1); });
-    addTrackButton(tr("下移"), QStringLiteral("lowerTrackButton"), StudioIcons::Glyph::Down,
+    addTrackButton(tr("軌道下移"), QStringLiteral("lowerTrackButton"), StudioIcons::Glyph::Down,
                    [this]() { moveTrack(trackSelector->currentData().toULongLong(), 1); });
 
     addTrackButton(tr("重新命名"), QStringLiteral("renameTrackButton"), StudioIcons::Glyph::Rename, [this]() {
@@ -2055,12 +2055,12 @@ void MainWindow::setupTimeline()
     zoomCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     zoomCombo->setMinimumContentsLength(8);
     zoomCombo->setMinimumWidth(96);
-    zoomCombo->addItem(tr("放大：10 ms / px"), 10);
-    zoomCombo->addItem(tr("一般：50 ms / px"), 50);
-    zoomCombo->addItem(tr("縮小：200 ms / px"), 200);
-    zoomCombo->addItem(tr("總覽：1000 ms / px"), 1000);
+    zoomCombo->addItem(tr("精細檢視（10 毫秒/像素）"), 10);
+    zoomCombo->addItem(tr("標準檢視（50 毫秒/像素）"), 50);
+    zoomCombo->addItem(tr("寬廣檢視（200 毫秒/像素）"), 200);
+    zoomCombo->addItem(tr("全景總覽（1000 毫秒/像素）"), 1000);
     zoomCombo->setCurrentIndex(1);
-    zoomCombo->setToolTip(tr("滾輪縮放；Shift+滾輪水平捲動；軌道標籤或 Alt+滾輪垂直捲動"));
+    zoomCombo->setToolTip(tr("滾輪縮放時間軸；Shift＋滾輪左右捲動；於左側軌道區或 Alt＋滾輪上下捲動"));
     timelineOptions->addWidget(zoomCombo);
 
     ui->timelinePanelLayout->addWidget(controlBar);
@@ -2076,7 +2076,7 @@ void MainWindow::setupTimeline()
             while (zoomCombo->count() > 4) {
                 zoomCombo->removeItem(4);
             }
-            zoomCombo->addItem(QObject::tr("%1 ms / px").arg(value), value);
+            zoomCombo->addItem(QObject::tr("自訂縮放（%1 毫秒/像素）").arg(value), value);
             index = zoomCombo->count() - 1;
         }
         zoomCombo->setCurrentIndex(index);
@@ -2219,7 +2219,7 @@ void MainWindow::markStart()
         return;
     }
     if (player->duration() <= 0 || !player->isSeekable()) {
-        timingStatus->setText(tr("請先載入可定位的影片。"));
+        timingStatus->setText(tr("請先載入可調整進度的影片。"));
         return;
     }
     pendingStart = player->position();
@@ -2240,7 +2240,7 @@ void MainWindow::markEnd()
     if (!SubtitleTimePolicy::valid(pendingStart, end)) {
         QMessageBox::warning(this,
                              tr("快速打軸"),
-                             tr("結束時間必須晚於開始時間，且時間不得超出 SRT 支援範圍。"));
+                             tr("結束時間必須晚於開始時間，且不可超出字幕格式支援的時間上限。"));
         return;
     }
 
@@ -2303,7 +2303,7 @@ bool MainWindow::shiftTimes(qint64 delta, bool selectedOnly, QString &error)
                                                 cue.startMs,
                                                 cue.endMs,
                                                 mediaDuration)) {
-            error = tr("平移後時間無效：開始不得小於 0，時間不得超出 SRT 支援範圍或已載入影片長度。所有字幕均未修改。");
+            error = tr("無法平移：調整後的時間不可早於 0 秒，也不可超出影片總長度或字幕格式上限，所有字幕均未變動。");
             return false;
         }
     }
@@ -2340,7 +2340,7 @@ void MainWindow::shiftDialog()
         const qint64 delta = dlgUi.shiftMilliseconds->text().trimmed().toLongLong(&ok);
         QString error;
         if (!ok) {
-            error = tr("請輸入有效的整數毫秒。");
+            error = tr("請輸入有效的整數毫秒（例如 -500 表示提前半秒，1000 表示延後 1 秒）。");
         } else if (shiftTimes(delta, dlgUi.shiftScope->currentIndex() == 1, error)) {
             dialog.accept();
             return;
@@ -2444,7 +2444,7 @@ void MainWindow::refreshTracks()
 void MainWindow::addTrack()
 {
     if (nextTrackId >= maxAllocatableId) {
-        timingStatus->setText(tr("軌道 ID 已用盡。"));
+        timingStatus->setText(tr("軌道編號已達上限，無法再新增軌道。"));
         return;
     }
     const quint64 id = nextTrackId++;
@@ -2774,7 +2774,7 @@ bool MainWindow::insertCue(SubtitleItem cue)
         return false;
     }
     if (nextCueId >= maxAllocatableId) {
-        timingStatus->setText(tr("字幕 ID 已用盡。"));
+        timingStatus->setText(tr("字幕編號已達上限，無法再新增字幕。"));
         return false;
     }
     cue.id = nextCueId++;
@@ -2886,8 +2886,8 @@ void MainWindow::applyProject(StudioProject p, const QString &path)
     if (hasDuplicateLegacyNames) {
         QMessageBox::information(
             this,
-            tr("舊專案軌道名稱"),
-            tr("此專案包含重複軌道名稱。已保留名稱與字幕的 Track ID 歸屬；請由軌道選單重新命名。下拉選單以 #ID 區分軌道。"));
+            tr("舊專案軌道名稱重複提醒"),
+            tr("此專案包含重複的軌道名稱。系統已保留原有字幕所屬的軌道對應（選單中以 #編號 區分），建議稍後透過「軌道 → 重新命名」加以區分。"));
     }
 }
 
@@ -2909,7 +2909,7 @@ bool MainWindow::importSrtFrom(const QString &path, bool replace, QString &error
     exportProtectedPaths.insert(QFileInfo(path).absoluteFilePath());
 
     if (quint64(loaded.size()) > maxAllocatableId - nextCueId) {
-        error = tr("字幕 ID 已用盡。");
+        error = tr("字幕編號已達上限，無法再匯入更多字幕。");
         return false;
     }
 
@@ -3007,7 +3007,7 @@ void MainWindow::applyVideoSource(const QString &path, qint64 position, bool res
         if (captured.isValid()) {
             media->loadedSource = captured;
         } else {
-            media->error = tr("無法確認來源檔案身分，請重新連結影片。");
+            media->error = tr("無法確認影片檔案狀態，請重新連結影片。");
         }
     }
 
@@ -3097,7 +3097,7 @@ void MainWindow::setupEditingActions()
     addScopedAction(QStringLiteral("actionPasteCues"), tr("貼上字幕"), QKeySequence::Paste, [this]() {
         pasteSubtitles(player->position(), trackSelector->currentData().toULongLong());
     });
-    addScopedAction(QStringLiteral("actionSplitCue"), tr("於播放指標分割字幕"), QKeySequence(), [this]() {
+    addScopedAction(QStringLiteral("actionSplitCue"), tr("在目前播放位置分割字幕"), QKeySequence(), [this]() {
         splitSubtitle(cueIndexAtTableRow(ui->subtitleTable->currentRow()));
     });
 
@@ -3479,7 +3479,7 @@ void MainWindow::showTimelineMenu(const QPoint &global, int row, qint64 time, qu
     const bool insufficientTracks = (targetTrackIdx >= 0)
         && (clipboardTracks > tracks.size() - targetTrackIdx);
     QAction *pasteAction = menu.addAction(
-        insufficientTracks ? tr("貼上字幕（目的軌道不足）") : tr("貼上字幕"));
+        insufficientTracks ? tr("貼上字幕（下方可用軌道不足，請先新增軌道）") : tr("貼上字幕"));
     connect(pasteAction, &QAction::triggered, this,
             [this, time, track]() { pasteSubtitles(time, track); });
 
@@ -3534,7 +3534,7 @@ void MainWindow::editSubtitleSize()
     SubtitleStyle style = projectStyle;
     style.size = QInputDialog::getInt(this,
                                       tr("專案字幕字級"),
-                                      tr("字級（1080p 基準）"),
+                                      tr("字幕大小（以 1080p 畫面為基準，範圍 12–96）"),
                                       style.size, 12, 96, 1, &accepted);
     if (accepted) {
         changeSubtitleStyle(style);
@@ -3583,7 +3583,7 @@ void MainWindow::inspectMedia()
         return;
     }
     if (track.count < 1 || track.ordinal < 0 || track.ordinal >= track.count) {
-        media->error = tr("播放器尚未提供可確認的影片流。");
+        media->error = tr("播放器尚未讀取到有效的視訊畫面，請稍候或重新載入影片。");
         updateMediaInspectionUi();
         return;
     }
@@ -3614,7 +3614,7 @@ bool MainWindow::verifyLoadedSource()
         return true;
     }
     media->info.reset();
-    media->error = tr("來源檔案身分無法確認或已變更，請重新連結影片。");
+    media->error = tr("無法確認影片檔案狀態（檔案可能已被移動或修改），請重新連結影片。");
     updateMediaInspectionUi();
     return false;
 }
@@ -3654,7 +3654,7 @@ void MainWindow::updateMediaInspectionUi()
     mediaInspectionState->setVisible(exporter->busy() || (ready && !inspected));
     mediaInspectionState->setText(exporter->busy()
         ? tr("輸出中")
-        : (!media->error.isEmpty() ? tr("影片輸出資訊無法使用") : tr("正在讀取影片資訊…")));
+        : (!media->error.isEmpty() ? tr("無法讀取影片輸出資訊") : tr("正在讀取影片資訊…")));
     mediaInspectionState->setToolTip(tooltip);
     mediaInspectionState->setAccessibleDescription(detail);
     updateMediaAlertBar();
@@ -3667,7 +3667,7 @@ void MainWindow::configureFfmpeg()
     Ui::FfmpegConfigDialog dlgUi;
     dlgUi.setupUi(&dialog);
     dlgUi.executableEdit->setText(preferences.value(QStringLiteral("export/ffmpeg")).toString());
-    dlgUi.buttonBox->button(QDialogButtonBox::Ok)->setText(tr("套用並重新探測"));
+    dlgUi.buttonBox->button(QDialogButtonBox::Ok)->setText(tr("套用並重新檢查影片"));
     dlgUi.buttonBox->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
 
     const auto updateDetected = [&]() {
@@ -3676,11 +3676,11 @@ void MainWindow::configureFfmpeg()
         const QString ffprobe = VideoExporter::resolveProbe(custom);
         if (!ffmpeg.isEmpty() && !ffprobe.isEmpty()) {
             dlgUi.detectedStatusLabel->setStyleSheet(QStringLiteral("color:#86EFAC;font-size:12px;"));
-            dlgUi.detectedStatusLabel->setText(tr("已偵測：%1\n探測工具：%2").arg(ffmpeg, ffprobe));
+            dlgUi.detectedStatusLabel->setText(tr("已找到 FFmpeg：%1\n媒體檢查工具（ffprobe）：%2").arg(ffmpeg, ffprobe));
         } else {
             dlgUi.detectedStatusLabel->setStyleSheet(QStringLiteral("color:#FCA5A5;font-size:12px;"));
             dlgUi.detectedStatusLabel->setText(
-                tr("尚未偵測到完整的 ffmpeg／ffprobe，請確認路徑或系統 PATH。"));
+                tr("尚未找到完整的 FFmpeg 與 ffprobe 元件，請手動指定執行檔路徑或加入系統環境變數（PATH）。"));
         }
     };
 
@@ -3756,9 +3756,9 @@ void MainWindow::exportVideo()
     }
 
     dlgUi.sourceLabel->setText(
-        tr("來源影片：%1（身分快照已鎖定）").arg(QFileInfo(s.source).fileName()));
+        tr("來源影片：%1（已鎖定檔案狀態，防止輸出期間被更動）").arg(QFileInfo(s.source).fileName()));
     dlgUi.videoSpecLabel->setText(
-        tr("影像規格：%1×%2 · DAR %3 · 旋轉 %4°")
+        tr("影像規格：%1×%2 · 顯示比例 %3 · 旋轉 %4°")
             .arg(s.confirmedMedia.resolution.width())
             .arg(s.confirmedMedia.resolution.height())
             .arg(s.confirmedMedia.displayAspect > 0.0
@@ -3766,7 +3766,7 @@ void MainWindow::exportVideo()
                      : tr("自動"))
             .arg(s.confirmedMedia.rotation));
     dlgUi.fontSizeLabel->setText(
-        tr("專案字幕字級：%1（1080p 基準）· 編輯外框與提線不會繪入影片").arg(s.style.size));
+        tr("專案預設字級：%1（1080p 基準）· 編輯外框與輔助線不會輸出至影片").arg(s.style.size));
     dlgUi.trackSummaryLabel->setText(
         tr("輸出軌道：%1 / %2 軌").arg(enabledTracks).arg(tracksSnapshot.size()));
 
@@ -3774,7 +3774,7 @@ void MainWindow::exportVideo()
         dlgUi.excludedTracksLabel->hide();
     } else {
         dlgUi.excludedTracksLabel->setText(
-            tr("已停用影片輸出之軌道（不繪入 MP4）：%1").arg(excludedNames.join(QStringLiteral("、"))));
+            tr("未勾選輸出的軌道（不會寫入影片）：%1").arg(excludedNames.join(QStringLiteral("、"))));
         dlgUi.excludedTracksLabel->show();
     }
     dlgUi.unknownDurationLabel->setVisible(!s.confirmedMedia.hasVideoDuration);
@@ -3787,23 +3787,31 @@ void MainWindow::exportVideo()
 
     connect(dlgUi.browseButton, &QPushButton::clicked, &dialog, [&]() {
         const QString picked = QFileDialog::getSaveFileName(
-            &dialog, tr("輸出影片"), dlgUi.targetEdit->text(), QStringLiteral("MP4 (*.mp4)"));
+            &dialog, tr("選擇輸出影片位置"), dlgUi.targetEdit->text(), tr("MP4 影片 (*.mp4)"));
         if (!picked.isEmpty()) {
             dlgUi.targetEdit->setText(picked);
         }
     });
 
-    dlgUi.qualityCombo->addItem(tr("高畫質 (CRF 18)"), exportQualityCrfs[0]);
-    dlgUi.qualityCombo->addItem(tr("標準畫質 (CRF 23)"), exportQualityCrfs[1]);
-    dlgUi.qualityCombo->addItem(tr("較小檔案 (CRF 28)"), exportQualityCrfs[2]);
+    dlgUi.qualityCombo->addItem(tr("高畫質・檔案較大（CRF 18）"), exportQualityCrfs[0]);
+    dlgUi.qualityCombo->addItem(tr("標準畫質・建議預設（CRF 23）"), exportQualityCrfs[1]);
+    dlgUi.qualityCombo->addItem(tr("高壓縮・檔案較小（CRF 28）"), exportQualityCrfs[2]);
     dlgUi.qualityCombo->setCurrentIndex(1);
 
     dlgUi.audioCombo->addItem(tr("自動選擇第一條有效音訊"), -1);
     dlgUi.audioCombo->addItem(tr("無音訊／靜音"), -2);
     for (const ExportAudioInfo &audioTrack : s.confirmedMedia.audioDetails) {
-        dlgUi.audioCombo->addItem(
-            tr("串流 #%1 · %2 · %3").arg(audioTrack.index).arg(audioTrack.language, audioTrack.title),
-            audioTrack.index);
+        QStringList meta;
+        if (!audioTrack.language.trimmed().isEmpty()) {
+            meta.append(audioTrack.language.trimmed());
+        }
+        if (!audioTrack.title.trimmed().isEmpty()) {
+            meta.append(audioTrack.title.trimmed());
+        }
+        const QString label = meta.isEmpty()
+            ? tr("音軌 #%1").arg(audioTrack.index)
+            : tr("音軌 #%1（%2）").arg(audioTrack.index).arg(meta.join(QStringLiteral(" · ")));
+        dlgUi.audioCombo->addItem(label, audioTrack.index);
     }
 
     QPushButton *okBtn = dlgUi.buttonBox->button(QDialogButtonBox::Ok);
@@ -3855,7 +3863,7 @@ void MainWindow::exportVideo()
         return;
     }
     if (QFileInfo::exists(s.target)) {
-        if (QMessageBox::question(this, tr("覆寫確認"), tr("確認取代既有目標檔案？")) != QMessageBox::Yes) {
+        if (QMessageBox::question(this, tr("覆寫確認"), tr("目標檔案已存在，確定要覆蓋原檔案嗎？")) != QMessageBox::Yes) {
             return;
         }
         s.overwrite = true;
@@ -3869,7 +3877,7 @@ void MainWindow::exportVideo()
     }
 
     auto *progressDialog =
-        new QProgressDialog(tr("檢查 FFmpeg 並輸出影片…"), tr("取消輸出"), 0, 100, this);
+        new QProgressDialog(tr("正在檢查 FFmpeg 並準備輸出影片…"), tr("取消輸出"), 0, 100, this);
     progressDialog->setWindowModality(Qt::WindowModal);
     progressDialog->setAutoClose(false);
     progressDialog->setAutoReset(false);

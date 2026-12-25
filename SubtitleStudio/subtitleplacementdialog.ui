@@ -159,7 +159,7 @@
         <item>
          <widget class="QLabel" name="anchorLabel">
           <property name="text">
-           <string>九宮格錨點</string>
+           <string>對齊基準點（九宮格）</string>
           </property>
           <property name="styleSheet">
            <string>font-weight: 600;</string>
@@ -182,7 +182,7 @@
         <item>
          <widget class="QLabel" name="anchorHintLabel">
           <property name="text">
-           <string>座標以影片左上 (0,0) 正規化，跨解析度與比例維持一致。</string>
+           <string>座標以畫面比例計算（左上角為 0,0，右下角為 1,1），更換影片解析度時位置仍維持一致。</string>
           </property>
           <property name="wordWrap">
            <bool>true</bool>
@@ -214,12 +214,12 @@
      </property>
      <item row="0" column="0">
       <widget class="QLabel" name="xLabel">
-       <property name="text"><string>水平位置 X</string></property>
+       <property name="text"><string>水平位置（0 最左 ～ 1 最右）</string></property>
       </widget>
      </item>
      <item row="0" column="1">
       <widget class="QLabel" name="yLabel">
-       <property name="text"><string>垂直位置 Y</string></property>
+       <property name="text"><string>垂直位置（0 最上 ～ 1 最下）</string></property>
       </widget>
      </item>
      <item row="1" column="0">
@@ -240,12 +240,12 @@
      </item>
      <item row="2" column="0">
       <widget class="QLabel" name="widthLabel">
-       <property name="text"><string>區域寬度（0 為自動）</string></property>
+       <property name="text"><string>文字區寬度（0 為自動）</string></property>
       </widget>
      </item>
      <item row="2" column="1">
       <widget class="QLabel" name="heightLabel">
-       <property name="text"><string>區域高度（0 為自動）</string></property>
+       <property name="text"><string>文字區高度（0 為自動）</string></property>
       </widget>
      </item>
      <item row="3" column="0">
@@ -298,7 +298,7 @@
      <item>
       <widget class="QPushButton" name="resetAutoButton">
        <property name="text">
-        <string>重設為自動</string>
+        <string>重設為自動排版</string>
        </property>
       </widget>
      </item>

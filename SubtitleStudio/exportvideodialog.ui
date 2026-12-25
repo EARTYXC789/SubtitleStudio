@@ -62,7 +62,7 @@
       <item>
        <widget class="QLabel" name="summaryHeading">
         <property name="text">
-         <string>輸出前來源與軌道核對摘要</string>
+         <string>輸出設定摘要</string>
         </property>
         <property name="styleSheet">
          <string>font-weight: 700;</string>
@@ -103,7 +103,7 @@
       <item>
        <widget class="QLabel" name="unknownDurationLabel">
         <property name="text">
-         <string>來源影片流時長未知，輸出仍會完整解碼及核對影格數。</string>
+         <string>無法預先取得影片長度，輸出完成後仍會自動驗證整段影片的播放完整性。</string>
         </property>
         <property name="wordWrap"><bool>true</bool></property>
         <property name="badge" stdset="0"><string>warn</string></property>
@@ -153,7 +153,7 @@
      </item>
      <item row="3" column="0">
       <widget class="QLabel" name="audioLabel">
-       <property name="text"><string>音訊流</string></property>
+       <property name="text"><string>音軌選擇</string></property>
       </widget>
      </item>
      <item row="3" column="1">
@@ -172,7 +172,7 @@
     <layout class="QHBoxLayout" name="footerLayout">
      <item>
       <widget class="QPushButton" name="configureFfmpegButton">
-       <property name="text"><string>設定 FFmpeg…</string></property>
+       <property name="text"><string>設定 FFmpeg 工具…</string></property>
       </widget>
      </item>
      <item>
