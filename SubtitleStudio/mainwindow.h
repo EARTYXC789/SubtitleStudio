@@ -187,6 +187,7 @@ private:
     void updateMediaInspectionUi();
     bool verifyLoadedSource();
     void configureFfmpeg();
+    void autoSubtitle();
     void exportVideo();
 
     // ------------------------------------------------------------------------
@@ -267,4 +268,5 @@ private:
     std::unique_ptr<MediaInspection> media;
     QLabel *mediaInspectionState = nullptr;
     QAction *videoExportAction = nullptr;
+    QAction *autoSubtitleAction = nullptr;
 };

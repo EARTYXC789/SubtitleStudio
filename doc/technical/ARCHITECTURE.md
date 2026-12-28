@@ -1,4 +1,4 @@
-# 開發者指南與架構 — v2.3.3-beta
+# 開發者指南與架構 — v3.0.0-beta
 
 ## 從哪裡開始讀
 
@@ -21,6 +21,7 @@
 | `timelinewidget.h/.cpp` | 多軌時間軸繪製、吸附、拖曳裁邊與播放線節流 |
 | `subtitleeditor.h/.cpp` | 預覽互動手勢、滑出式快捷樣式列（`SlidePanel`）、樣式與定位對話框控制 |
 | `videoexporter.h/.cpp` | 非同步 FFmpeg／ffprobe 探測（優先查找指定路徑 → 執行檔旁 `ffmpeg/` 資料夾 → 系統 `PATH`）、來源身分驗證、編碼與原子提交 |
+| `autosubtitle.h/.cpp` | 離線語音辨識自動上字幕對話框（`AutoSubtitleDialog`）：以 `QProcess` 非同步執行 FFmpeg 16 kHz 單聲道抽音與 `whisper.cpp`（`whisper-cli`）辨識、解析 JSON 字幕區段，並於 Windows 進行簡轉繁處理 |
 | `mainwindow.h/.cpp` | 主視窗協調、文件／歷史堆疊（`QUndoStack`）、檢視層時間排序與跨區選取同步 |
 | 6 個 `.ui` 檔 | `mainwindow.ui`、`subtitlestyledialog.ui`、`subtitleplacementdialog.ui`、`exportvideodialog.ui`、`ffmpegconfigdialog.ui`、`shifttimedialog.ui`（完整保留供 Qt Designer 編輯） |
 

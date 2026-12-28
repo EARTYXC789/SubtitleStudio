@@ -1,11 +1,16 @@
 # Subtitle Studio 版本紀錄
 
-## Unreleased
+## v3.0.0-beta
 
-- **FFmpeg 隨附資料夾自動偵測與外部工具安裝指南**：
-  - `VideoExporter::resolveExecutable()` 未手動指定路徑時，新增優先查找執行檔同目錄下 `ffmpeg/` 資料夾的邏輯，找不到再回退至系統 `PATH`；`ffprobe` 同步優先使用與 `ffmpeg` 同目錄的版本。
-  - 新增 [外部工具安裝指南：FFmpeg](../guide/FFMPEG_INSTALL.md)，補充 Windows／macOS／Linux 安裝方式與 `ffmpeg/` 資料夾配置範例。
-- **說明文件全面整理**：精簡首頁與使用指南、統一版本排序與繁體中文格式，並清理過時分支與內部開發備註。
+- **新增離線語音辨識自動產生字幕（`autosubtitle.h/.cpp`）**：
+  - 新增 `AutoSubtitleDialog` 與選單入口「字幕 → 自動產生字幕（語音辨識）…」（`actionAutoSubtitle`），於有效影片載入後啟用。
+  - 以非同步 `QProcess` 分兩階段執行：先以 FFmpeg 抽取第一條音軌為 16 kHz 單聲道 WAV（搭配 `aresample=async=1:first_pts=0` 對齊起點），再呼叫本機 `whisper.cpp`（`whisper-cli` + `ggml-small.bin`）離線辨識並解析 JSON 結果與即時進度。
+  - 支援中文（繁體）、英文、日文與自動偵測；Windows 版於中文模式下透過 `LCMapStringEx` 自動簡轉繁，並切換至模型目錄傳遞檔名以避免非 ASCII 路徑問題。
+  - 支援自動偵測程式旁 `whisper/` 資料夾內的執行檔與模型、內建模型下載頁入口，完成後自動建立「語音辨識」軌道並整合至單筆 `QUndoStack` 復原命令。
+- **FFmpeg 隨附資料夾自動偵測與統一外部工具安裝指南**：
+  - `VideoExporter::resolveExecutable()` 未手動指定路徑時，新增優先查找執行檔同目錄下 `ffmpeg/` 資料夾的邏輯，找不到再回退系統 `PATH`；`ffprobe` 同步優先使用與 `ffmpeg` 同目錄的版本。
+  - 整併為統一的 [外部工具安裝指南（FFmpeg 與 Whisper）](../guide/EXTERNAL_TOOLS.md)，涵蓋 Windows 隨附資料夾結構、macOS／Linux 安裝與常見排錯。
+- **說明文件全面整理**：精簡首頁與使用指南、統一版本排序與繁體中文格式，並清理過時分支與內部開發備註。 [實機驗證紀錄](../verification/TEST_REPORT.md#v300-beta-自動產生字幕與實機回歸驗證)
 
 ## v2.3.3-beta
 

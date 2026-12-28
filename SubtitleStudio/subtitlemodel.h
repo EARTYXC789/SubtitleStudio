@@ -15,8 +15,8 @@
 // ============================================================================
 
 namespace StudioVersion {
-inline constexpr const char *number  = "2.3.3";
-inline constexpr const char *display = "v2.3.3-beta";
+inline constexpr const char *number  = "3.0.0";
+inline constexpr const char *display = "v3.0.0-beta";
 } // namespace StudioVersion
 
 // 依穩定軌道 ID 以黃金角（約 137°）換算色相，重新開啟專案或調整軌道順序皆維持相同配色。

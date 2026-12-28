@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "autosubtitle.h"
 #include "studiotheme.h"
 #include "subtitleeditor.h"
 #include "subtitlemodel.h"
@@ -237,6 +238,10 @@ MainWindow::MainWindow(QWidget *parent)
 
     ui->fileMenu->addAction(tr("設定 FFmpeg／重新讀取影片資訊…"), this, &MainWindow::configureFfmpeg);
     ui->subtitleMenu->addAction(tr("專案字幕字級…"), this, &MainWindow::editSubtitleSize);
+    autoSubtitleAction = ui->subtitleMenu->addAction(tr("自動產生字幕（語音辨識）…"),
+                                                      this, &MainWindow::autoSubtitle);
+    autoSubtitleAction->setObjectName(QStringLiteral("actionAutoSubtitle"));
+    autoSubtitleAction->setEnabled(false);
     connect(exporter, &VideoExporter::finished, this, [this]() { updatePlaybackUiState(); });
 
     videoExportAction = ui->fileMenu->addAction(tr("輸出影片…"));
@@ -681,6 +686,7 @@ void MainWindow::updateState()
     }
     ui->actionShift->setEnabled(!subtitles.isEmpty());
     ui->shiftButton->setEnabled(!subtitles.isEmpty());
+    autoSubtitleAction->setEnabled(videoReady());
 
     const quint64 activeTrackId = trackSelector ? trackSelector->currentData().toULongLong() : 0;
     const bool canSplitCurrent = videoReady()
@@ -3707,6 +3713,79 @@ void MainWindow::configureFfmpeg()
     preferences.setValue(QStringLiteral("export/ffmpeg"), path);
     resetMediaInspection();
     inspectMedia();
+}
+
+void MainWindow::autoSubtitle()
+{
+    if (!videoReady()) {
+        return;
+    }
+
+    player->pause();
+    AutoSubtitleDialog dialog(videoPath, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    QVector<SubtitleItem> recognized = dialog.cues();
+    const qint64 duration = player->duration();
+    if (duration > 0) {
+        for (SubtitleItem &cue : recognized) {
+            cue.endMs = qMin(cue.endMs, duration);
+        }
+        recognized.erase(std::remove_if(recognized.begin(), recognized.end(), [](const SubtitleItem &cue) {
+            return cue.startMs >= cue.endMs;
+        }), recognized.end());
+    }
+    if (recognized.isEmpty()) {
+        timingStatus->setText(tr("影片範圍內沒有可用的辨識字幕。"));
+        return;
+    }
+
+    ensureCueIds();
+    if (nextTrackId >= maxAllocatableId || nextCueId >= maxAllocatableId
+        || quint64(recognized.size()) > maxAllocatableId - nextCueId) {
+        timingStatus->setText(tr("字幕或軌道編號已達上限。"));
+        return;
+    }
+
+    const quint64 trackId = nextTrackId++;
+    const QString baseName = tr("語音辨識");
+    QString name = baseName;
+    for (int suffix = 2; !subtitleTrackNameValid(tracks, name); ++suffix) {
+        name = QStringLiteral("%1 %2").arg(baseName).arg(suffix);
+    }
+    SubtitleTrack speechTrack{trackId, name};
+    speechTrack.styleOverride.insert("textColor", QColor(Qt::white));
+    speechTrack.styleOverride.insert("size", 96);
+    speechTrack.styleOverride.insert("family", QStringLiteral("Microsoft JhengHei"));
+    speechTrack.styleOverride.insert("weight", int(QFont::Bold));
+    for (SubtitleItem &cue : recognized) {
+        cue.id = nextCueId++;
+        cue.trackId = trackId;
+    }
+
+    const quint64 previousTrackId = trackSelector->currentData().toULongLong();
+    executeEdit(
+        tr("自動產生字幕"),
+        [this, speechTrack, recognized]() {
+            tracks.append(speechTrack);
+            subtitles += recognized;
+            refreshTracks();
+            trackSelector->setCurrentIndex(subtitleTrackIndex(tracks, speechTrack.id));
+        },
+        [this, trackId, previousTrackId]() {
+            subtitles.erase(std::remove_if(subtitles.begin(), subtitles.end(), [trackId](const SubtitleItem &cue) {
+                return cue.trackId == trackId;
+            }), subtitles.end());
+            const int index = subtitleTrackIndex(tracks, trackId);
+            if (index >= 0) {
+                tracks.removeAt(index);
+            }
+            refreshTracks();
+            trackSelector->setCurrentIndex(qMax(0, subtitleTrackIndex(tracks, previousTrackId)));
+        });
+    timingStatus->setText(tr("已產生 %1 筆字幕，請播放檢查並修正。").arg(recognized.size()));
 }
 
 void MainWindow::exportVideo()

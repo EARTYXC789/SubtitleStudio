@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SubtitleStudio VERSION 2.3.3 LANGUAGES CXX)
+project(SubtitleStudio VERSION 3.0.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -48,6 +48,8 @@ set(STUDIO_WINDOW_SOURCES
     timelinewidget.h
     videoexporter.cpp
     videoexporter.h
+    autosubtitle.cpp
+    autosubtitle.h
 )
 
 # 以共用靜態程式庫編譯核心與視窗模組，避免主程式與多組測試重複編譯相同翻譯單元

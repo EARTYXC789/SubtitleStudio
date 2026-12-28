@@ -2,6 +2,19 @@
 
 本文件依版本由新到舊記錄歷次實機建置、自動化測試與靜態審查結果。
 
+## v3.0.0-beta 自動產生字幕與實機回歸驗證
+
+基準為 `81b29c4`（承接 `v2.3.3-beta`）。本版新增離線語音辨識自動上字幕模組（`autosubtitle.h/.cpp`）、整併 FFmpeg 與 Whisper 外部工具安裝指南（[EXTERNAL_TOOLS.md](../guide/EXTERNAL_TOOLS.md)），並於 **Windows 11 + Qt 6.11.2（MinGW GCC 13.1.0）+ CMake + Ninja** 完成實機編譯與全套自動化測試回歸。
+
+| 範圍 | 實際執行與結果 |
+| --- | --- |
+| CMake + Ninja 建置 | 全新納入 `autosubtitle.h/.cpp` 與版本 `3.0.0` 後完整建置成功（0 錯誤、0 警告） |
+| `qmake` 專案檢查 | 獨立暫存目錄執行 `qmake SubtitleStudio.pro CONFIG+=release` 退出碼 `0` |
+| 自動化單元測試 | CTest **10/10 通過**（`week1_tests`～`week4_tests`、`gui_layout_tests`、`player_tests`、`track_tests`、`project_tests`、`undo_tests`、`export_tests`，總耗時 `11.32 s`） |
+| 說明文件與連結檢查 | 檢查全儲存庫 21 份 `.md` 文件相對連結與殘留文字，皆為 0 錯誤 |
+
+- **備註**：本版已驗證編譯、qmake 與全套既有回歸測試；跨語系長片 Whisper 實際辨識準確度、CUDA／CPU 預編譯版本相容性與無 Qt 環境 `windeployqt` 部署維持人工實機驗收範疇。
+
 ## v2.3.3-beta 錯誤修復、效能優化與實機回歸驗證
 
 基準為 `v2.3.2-beta`（`ca67e74`）。本版於 **Windows 11 + Qt 6.11.2（MinGW GCC 13.1.0）+ CMake + Ninja + FFmpeg 8.1 / ffprobe 8.1** 實機完成完整重新編譯、靜態分析、10 組自動化測試、效能基準前後對照，以及 Windows 原生 QPA 與真實 MP4 編碼／解碼端對端驗證（終結 `v2.3.1-beta`～`v2.3.2-beta` 僅做靜態檢查之待驗收狀態）。

@@ -1,6 +1,6 @@
 # Subtitle Studio 使用與建置指南
 
-本指南說明 **Subtitle Studio（v2.3.3-beta）** 的建置流程、外部工具安裝與日常操作方式。架構細節與模組設計請參閱 [開發者指南與架構](../technical/ARCHITECTURE.md)。
+本指南說明 **Subtitle Studio（v3.0.0-beta）** 的建置流程、外部工具安裝與日常操作方式。架構細節與模組設計請參閱 [開發者指南與架構](../technical/ARCHITECTURE.md)。
 
 ---
 
@@ -24,15 +24,21 @@ $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\
 
 ---
 
-## 外部工具設定（FFmpeg）
+## 外部工具設定（FFmpeg 與 Whisper）
 
-影片串流資訊探測與 MP4 字幕合成輸出需要安裝 **FFmpeg** 與 **ffprobe**。Subtitle Studio 支援三種尋找方式（依優先順序）：
+- **FFmpeg（與 `ffprobe`）**：用於影片串流資訊探測、MP4 字幕合成輸出，以及語音辨識前的音訊抽取。尋找順序為「檔案 → 設定 FFmpeg／重新讀取影片資訊…」手動路徑 → 執行檔旁 `ffmpeg/` 資料夾 → 系統 `PATH`。
+- **Whisper（`whisper-cli` 與 `ggml-small.bin`）**：用於本機離線語音辨識自動產生字幕。尋找順序為上次手動指定路徑 → 執行檔旁 `whisper/` 資料夾 → 系統 `PATH`（僅執行檔）。
 
-1. 於程式內透過「**檔案 → 設定 FFmpeg／重新讀取影片資訊…**」指定位置。
-2. 直接將 `ffmpeg.exe` 與 `ffprobe.exe` 放在執行檔旁的 `ffmpeg/` 資料夾（免修改系統環境變數）。
-3. 系統環境變數 `PATH`。
+完整下載位置、Windows `ffmpeg/`／`whisper/` 隨附資料夾結構、macOS／Linux 安裝指令與排錯方式請見 [外部工具安裝指南（FFmpeg 與 Whisper）](EXTERNAL_TOOLS.md)。
 
-完整下載、資料夾配置、各作業系統安裝指令與疑難排解請見 [外部工具安裝指南：FFmpeg](FFMPEG_INSTALL.md)。
+---
+
+## 自動產生字幕（語音辨識）
+
+1. 開啟一部含有聲音軌道的影片，選擇「**字幕 → 自動產生字幕（語音辨識）…**」。
+2. 確認 `whisper-cli` 執行檔與 `ggml-small.bin` 模型路徑（若已放入程式旁 `whisper/` 資料夾會自動帶入），選擇影片語言（中文（繁體）／英文／日文／自動偵測）。
+3. 點擊「**開始辨識**」：程式會先透過 FFmpeg 抽取 16 kHz 單聲道 WAV 音軌，再以 `whisper-cli` 離線辨識並即時更新進度（辨識期間視窗維持可操作與可取消）。
+4. 完成後自動建立「**語音辨識**」軌道並加入辨識字幕；若需整批取消，按一次 `Ctrl+Z` 即可復原。 Windows 選擇「中文（繁體）」時會自動進行簡轉繁處理，建議播放後微調少數異體字或專有名詞。
 
 ---
 

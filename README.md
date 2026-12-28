@@ -1,8 +1,10 @@
-# Subtitle Studio — v2.3.3-beta
+# Subtitle Studio — v3.0.0-beta
 
-Subtitle Studio 是一款以 **Qt 6.5+／C++17** 開發的跨平台多軌字幕編輯器，採用純黑灰無縫 FILL 工作區與傳統選單列設計。支援影片預覽視覺化拖曳定位、三層樣式繼承、滑出式快捷樣式列、多軌時間軸互動編修，以及透過 FFmpeg 將預覽一致的字幕直接合成輸出為 MP4 影片。
+Subtitle Studio 是一款以 **Qt 6.5+／C++17** 開發的跨平台多軌字幕編輯器，採用純黑灰無縫 FILL 工作區與傳統選單列設計。支援離線語音辨識自動產生字幕（Whisper）、影片預覽視覺化拖曳定位、三層樣式繼承、滑出式快捷樣式列、多軌時間軸互動編修，以及透過 FFmpeg 將預覽一致的字幕直接合成輸出為 MP4 影片。
 
 ## 核心功能
+
+- **離線語音辨識自動產生字幕（v3.0.0-beta）**：透過「字幕 → 自動產生字幕（語音辨識）…」，由本機 FFmpeg 抽取 16 kHz 單聲道音軌並呼叫 `whisper.cpp`（`whisper-cli` + `ggml-small.bin`）離線辨識（支援繁體中文、英文、日文與自動偵測），完成後自動建立「語音辨識」軌道並支援單次 `Ctrl+Z` 整批復原。
 
 - **純黑灰無縫 FILL 工作區**：採中性黑灰主題與多 DPI 向量圖示，結合左側 16:9 影片預覽、右側時間排序字幕清單與下方多軌時間軸，並保留「檔案・編輯・字幕・軌道」傳統選單列與完整快捷鍵。
 - **視覺化預覽編輯**：預覽、清單與時間軸以穩定 ID 同步選取；支援畫面上拖曳定位、四角等比調整字級、左右拉寬控制換行、方向鍵微調、畫面吸附（桃亮紅 `#FF3B6B` 導線）、對齊／等距分布與全螢幕預覽。
@@ -16,7 +18,7 @@ Subtitle Studio 是一款以 **Qt 6.5+／C++17** 開發的跨平台多軌字幕�
 ### 環境需求
 
 - **開發建置**：Qt 6.5+（`Widgets`、`Multimedia`）、C++17 編譯器、CMake + Ninja（或 `qmake`）
-- **影片資訊探測與 MP4 輸出**：[FFmpeg 與 ffprobe](doc/guide/FFMPEG_INSTALL.md)（支援放置於執行檔旁的 `ffmpeg/` 資料夾、系統 `PATH` 或於程式內手動指定）
+- **外部工具（影片輸出與語音辨識）**：[FFmpeg 與 Whisper 安裝指南](doc/guide/EXTERNAL_TOOLS.md)（支援放置於執行檔旁的 `ffmpeg/`、`whisper/` 資料夾免設定使用，或透過系統 `PATH`／程式內手動指定）
 
 ### CMake 建置與執行（Windows PowerShell 範例）
 
@@ -30,7 +32,7 @@ $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\
 & ./SubtitleStudio/build/SubtitleStudio.exe
 ```
 
-詳細建置、操作流程與外部工具設定請見 [使用指南](doc/guide/README.md) 與 [FFmpeg 安裝指南](doc/guide/FFMPEG_INSTALL.md)。
+詳細建置、操作流程與外部工具設定請見 [使用指南](doc/guide/README.md) 與 [外部工具安裝指南（FFmpeg 與 Whisper）](doc/guide/EXTERNAL_TOOLS.md)。
 
 ## 版本紀錄
 
@@ -38,6 +40,7 @@ $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\
 
 | 版本 | 主要變更 | 開發／驗證紀錄 |
 | --- | --- | --- |
+| [v3.0.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v3.0.0-beta) | 新增離線語音辨識自動產生字幕（`AutoSubtitleDialog` + `whisper.cpp` + FFmpeg 抽音，支援繁中／英／日／自動偵測與單次復原）、FFmpeg 隨附資料夾自動查找、整併外部工具安裝指南與完整文件優化 | [實機驗證紀錄](doc/verification/TEST_REPORT.md#v300-beta-自動產生字幕與實機回歸驗證) |
 | [v2.3.3-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.3-beta) | 修復 5 項執行期錯誤、10,000 筆重疊拖曳預覽提速 29.2 倍、CMake 共用靜態庫優化、全專案易讀重構與繁體中文介面潤飾、CTest 10/10 與 FFmpeg 實機驗證 | [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證) |
 | [v2.3.2-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.2-beta) | 時間軸吸附與命中索引、預覽順位查表、邊界防護、繁體中文註解與回歸案例 | [靜態檢查](doc/verification/TEST_REPORT.md#v232-beta-靜態檢查) |
 | [v2.3.1-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.1-beta) | 可讀性改善、共用字幕邏輯、減少重複的資料處理 | [靜態檢查](doc/verification/TEST_REPORT.md#v231-beta-靜態檢查) |
@@ -53,7 +56,7 @@ $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\
 
 ## 文件導覽
 
-- **使用與安裝**：[建置與使用指南](doc/guide/README.md) · [外部工具安裝：FFmpeg](doc/guide/FFMPEG_INSTALL.md)
+- **使用與安裝**：[建置與使用指南](doc/guide/README.md) · [外部工具安裝：FFmpeg 與 Whisper](doc/guide/EXTERNAL_TOOLS.md)
 - **技術與架構**：[開發者指南與架構](doc/technical/ARCHITECTURE.md) · [SSP 專案格式](doc/technical/PROJECT_FORMAT.md)
 - **規格與設計**：[v2.1.0-beta 功能規格](doc/design/V2_1_0_FUNCTIONAL_SPEC.md) · [GUI 技術交接](doc/design/V2_1_0_GUI_HANDOFF.md)
 - **測試與歷史**：[版本紀錄（CHANGELOG）](doc/history/CHANGELOG.md) · [驗證與測試紀錄](doc/verification/TEST_REPORT.md) · [清理紀錄](doc/history/CLEANUP.md)
