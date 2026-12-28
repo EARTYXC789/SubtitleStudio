@@ -2,7 +2,7 @@
 
 ## 開發基準與問題
 
-遠端 `main` 與 `v2.0.3-beta` 的基準提交為 `dba03ccbb4e7c41618d93d8ec1be6ef93d7859a3`。使用者原有的 `SubtitleStudio/tests/sample.srt` 修改保留於工作區。
+遠端 `main` 與 `v2.0.3-beta` 的基準提交為 `dba03ccbb4e7c41618d93d8ec1be6ef93d7859a3`。
 
 使用者回報輸出影片字幕偏小，排列及樣式與預覽不同。原預覽依視窗高度選字級，再由 QPainter 繪製。輸出由 Qt 先換行、用 ASS 記錄位置，再交給 libass 量測與繪製，使用各自的字型選擇、描邊及間距。
 

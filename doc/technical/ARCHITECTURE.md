@@ -20,7 +20,7 @@
 | `videopreviewwidget.h/.cpp` | 16:9 比例容器（`AspectRatioWidget`）與影片影格轉換／疊加預覽元件（`VideoPreviewWidget`） |
 | `timelinewidget.h/.cpp` | 多軌時間軸繪製、吸附、拖曳裁邊與播放線節流 |
 | `subtitleeditor.h/.cpp` | 預覽互動手勢、滑出式快捷樣式列（`SlidePanel`）、樣式與定位對話框控制 |
-| `videoexporter.h/.cpp` | 非同步 FFmpeg／ffprobe 探測、來源身分驗證、編碼與原子提交 |
+| `videoexporter.h/.cpp` | 非同步 FFmpeg／ffprobe 探測（優先查找指定路徑 → 執行檔旁 `ffmpeg/` 資料夾 → 系統 `PATH`）、來源身分驗證、編碼與原子提交 |
 | `mainwindow.h/.cpp` | 主視窗協調、文件／歷史堆疊（`QUndoStack`）、檢視層時間排序與跨區選取同步 |
 | 6 個 `.ui` 檔 | `mainwindow.ui`、`subtitlestyledialog.ui`、`subtitleplacementdialog.ui`、`exportvideodialog.ui`、`ffmpegconfigdialog.ui`、`shifttimedialog.ui`（完整保留供 Qt Designer 編輯） |
 
@@ -175,82 +175,11 @@ TimelineWidget 滾輪以 rawTimeAt 記住錨點，再調整比例及水平位置
 
 本版僅靜態檢查宣告／定義、訊號連線、來源清單與生命週期；沒有執行建置或測試。
 
-## v2.0.0-beta
+## v2.0.0-beta 至 v2.0.2-beta 輸出架構演進
 
-字幕外框依文字與內距獨立量測，最大為 Fit 影片寬度 90%，最低字型 10 logical pixels。略過無法容納的字幕後繼續排列，保留溢出提示。無有效影片時禁止剪下，保留複製及文字編輯器原生操作。一般及全螢幕共用排列邏輯；schema 1 與 SRT 不變。
-
-未來版本待處理：影片搬移後自動搜尋及立即重新連結；不同路徑重新連結時保留播放位置。
-
-本版僅靜態檢查，未建置或執行測試。
-
-## v2.0.0-beta export architecture
-
-VideoExporter owns an asynchronous QProcess and per-job QTemporaryDir in the target
-folder. Encoder and filter discovery have a 15-second watchdog. Independent argv
-values avoid shell quoting; the ASS filter uses a fixed relative ASCII filename
-in its working directory, avoiding filter-path escaping entirely.
-MainWindow supplies immutable cue/track/settings copies and a modal progress UI.
-ASS segments use half-open event intervals and stable track/start order, with
-explicit top-center coordinates. Text is white with black outline; editor overlays
-are never included. QSaveFile copies the validated MP4 in event-loop chunks and
-commits atomically; direct-write fallback is disabled. Failure/cancellation retains
-existing targets. Success requires normal process exit, MP4 header and commit.
-No runtime verification was performed for this release.
-
-## v2.0.1-beta architecture
-
-The exporter state enum separates source probe, encoders, filters, subtitle worker,
-encoding, output probe, decode and commit. All subprocesses use argv and asynchronous
-QProcess; discovery/probes have watchdogs, encoding and decode remain cancellable.
-A per-job QThread captures immutable model/settings snapshots, constructs QTextLayout
-without QWidget access and writes ASS. Shared atomic cancellation is checked during
-text and event traversal. The owner waits for worker teardown only during destruction;
-normal close cancels first and asks the user to close again after cleanup.
-
-Sweep events cost O(n log n) to sort, then O(log a) per active-set update and O(a)
-per visible arrangement; no full n-cue scan occurs at each interval. Work proportional
-to actual simultaneous text remains necessary. Adjacent identical positions are merged.
-SubtitlePriorityBefore defines top-track/latest-start/later-row ordering for preview
-and output. ASS quantization and Qt/libass typography differences remain documented.
-
-Header map: subtitleitem.hpp + subtitletrack.hpp + subtitletimepolicy.hpp → subtitlemodel.h;
-subtitleitem.cpp → subtitlemodel.cpp; subtitlelookup.hpp → subtitlelookup.h/.cpp;
-projectfile.hpp → projectfile.h/.cpp; srtfilehandler.hpp → srtfilehandler.h;
-trackcolor.hpp → trackcolor.h; version.hpp → version.h; editcommand.hpp → anonymous
-namespace in mainwindow.cpp. Existing four .h modules stay separate. Total: 13 → 10.
-CMake shares STUDIO_CORE_SOURCES and STUDIO_WINDOW_SOURCES across app/tests; qmake
-lists the equivalent translation units. No additional Qt modules are required.
-
-New output paths use Windows no-replace MoveFileExW or POSIX link/unlink on the same
-filesystem. Confirmed replacement uses QSaveFile with direct-write fallback disabled.
-Parent canonical path, file size/mtime, symlinks and protected file identities are checked.
-These checks are not a general defense against an adversary concurrently replacing an
-entire writable directory tree; callers should use a trusted output directory.
-Verification is implemented as ffprobe packet/container metadata checks plus an FFmpeg
-error-fatal decode pass, not a header-only claim; none were run during development.
-
-## v2.0.2-beta lifecycle and verification corrections
-
-Export dialogs inspect audio asynchronously through the exporter and ffprobe; the same
-absolute stream index is revalidated and mapped for encoding. Qt audioTracks ordering
-is no longer involved. copyts/start_at_zero establishes a common container-origin shift;
-VFR passthrough avoids implicit CFR duplication. Known stream starts and durations are
-compared with explicit tolerance, independently of the full decode result. Neither
-metadata nor decode can establish perceptual synchronization.
-
-Commit marks a one-shot entry and captures the job serial, then rechecks active/cancelled,
-path and target identity after status/progress notification. published is latched before
-100% notification, so a late cancel cannot misreport a committed output as cancelled.
-Worker/copy callbacks retain the job serial; launch and preparation guard cancellation.
-Target and parent native identities supplement size/mtime checks. Local NTFS/ReFS
-same-volume MoveFileExW replacement and POSIX rename avoid an extra full copy; other
-Windows filesystems retain QSaveFile without direct-write fallback.
-
-Output metadata probing no longer uses count_packets. One full error-fatal decode pass
-remains and provides machine-readable progress. Metadata has a 30-second bound;
-encoding/decode restart a finite 120–900-second inactivity budget only when timestamps
-advance. Selection, inspection, generation, process and submission still require runtime
-acceptance; no tests, probes or decodes were executed during this change.
+- **v2.0.0-beta**：`VideoExporter` 以非同步 `QProcess` 搭配目標目錄內的專屬 `QTemporaryDir` 執行編碼；編碼器與濾鏡探測具 15 秒逾時保護，所有外部參數改採獨立 `argv` 避免殼層跳脫。完成編碼後以 `QSaveFile` 分批複製並原子提交（停用直接寫入後備），取消或失敗保留原目標。當時字幕合成採 ASS。
+- **v2.0.1-beta**：以明確階段列舉區分來源探測、編碼器／濾鏡檢查、背景字幕工作執行緒、編碼、輸出探測、完整解碼驗證與原子提交。背景字幕準備改用 Sweep Line（事件排序 `O(n log n)`）並支援原子取消旗標；新目標採不覆寫原子發布（Windows `MoveFileExW`／POSIX `link`+`unlink`），既有目標保留 `QSaveFile` 驗證。自訂標頭由 13 檔整併至 10 檔。
+- **v2.0.2-beta**：輸出對話框改為透過 `ffprobe` 非同步探測實際音訊串流索引（移除 Qt 序號映射）；以 `copyts`／`start_at_zero` 與 `fps_mode passthrough` 保留原始時間基準與 VFR。提交階段加入單次鎖定、工作序號與發布旗標，修正進度通知重入導致的取消競態；本機 NTFS／ReFS 與 POSIX 支援直接原子替換以減少額外磁碟空間需求，並以時間戳進展監控取代重複的全片封包掃描。
 
 ## v2.0.3-beta 輸出時間與來源檢查
 

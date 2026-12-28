@@ -1,45 +1,64 @@
 # Subtitle Studio — v2.3.3-beta
 
-Subtitle Studio 是使用 Qt 6.5+／C++17 的多軌字幕編輯器，採用黑灰無縫 FILL 工作區與傳統選單列。可在影片預覽中選取、拖曳定位、調整字級與換行範圍，也能從字幕清單滑出快捷樣式列，或透過清單與時間軸複選後批次修改樣式、調整位置、對齊與等距分布。
+Subtitle Studio 是一款以 **Qt 6.5+／C++17** 開發的跨平台多軌字幕編輯器，採用純黑灰無縫 FILL 工作區與傳統選單列設計。支援影片預覽視覺化拖曳定位、三層樣式繼承、滑出式快捷樣式列、多軌時間軸互動編修，以及透過 FFmpeg 將預覽一致的字幕直接合成輸出為 MP4 影片。
 
-## 目前版本
+## 核心功能
 
-- **實機除錯、熱路徑優化、易讀重構與人性化中文化（v2.3.3-beta）**：修復快捷字型選單、退出全螢幕版面順序、時間軸刻度間隙右鍵、清單跨鎖定軌右鍵與影片輸出同名資料夾判斷等 5 項錯誤；消除樣式覆寫與比對的 `QVariant` 裝箱及時間軸全量繪製掃描，10,000 筆重疊字幕拖曳預覽重繪由 `3,334 ms` 降至 `114 ms`（**29.2 倍加速**），CMake 共用靜態函式庫將建置步驟由 ~195 降至 59；全專案 19 個核心檔與 10 個測試檔統一易讀排版與繁體中文註解，並全面載入 Qt 繁體中文翻譯與潤飾介面／錯誤文案；通過 CMake／`qmake` 零警告建置、CTest **10/10** 與 FFmpeg 8.1 實機驗證。 [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證)
-- **黑灰無縫 FILL 工作區與傳統選單列**：整合純中性黑灰主題（`studiotheme`）與多 DPI 向量圖示（`studioicons`），面板以 0px 邊距填滿視窗；保留「檔案・編輯・字幕・軌道」傳統選單列與全部既有快捷鍵。
-- **獨立 `.ui` 對話框模組化**：將樣式設定、定位與文字區域、影片輸出、FFmpeg 設定、批次平移時間拆分為 5 個獨立 `.ui` 檔（支援 Qt Designer 編輯與 CMake／qmake 雙建置）。
-- **預覽互動與視覺回饋**：影片預覽、字幕清單與時間軸以穩定 cue ID 共用選取；拖曳時選取外框保留原本軌道配色，畫面吸附導線與安全區輔助線採桃亮紅色（`#FF3B6B`）；支援控制點縮放、全螢幕、操作取消與復原／重做。
-- **快捷樣式列與時間排序清單**：選取字幕時於清單頂部平滑滑出符號式快捷樣式列（調色盤、字型、`A-`/`A+`、`B`/`I`/`U`/`S`）；字幕清單於檢視層依時間排序（`startMs ↑, endMs ↑, trackOrder ↑, cueId ↑`），欄位視覺配置為 `編號 | 軌道 | 開始時間 ▲ | 結束時間 | 字幕內容（自動填滿）`。
-- **三層樣式、SSP Schema 2 與共用輸出**：專案／軌道／字幕支援逐欄樣式繼承與覆寫；每軌獨立控制預覽可見、鎖定與影片輸出；SSP Schema 2 向下相容 Schema 1 自動遷移；預覽與 MP4 輸出共用 `SubtitleRenderer`，需安裝含 libx264／AAC／PNG／concat／overlay／format／pad／setdar 的 FFmpeg 與 ffprobe。
-- **高內聚模組結構整併（v2.3.0-beta）**：將原本 32 個 `.h/.cpp` 檔精簡整併為 19 個高內聚核心模組檔（9 組 `.h/.cpp` + `main.cpp`，完整保留 6 個 `.ui` 檔與全部 10 組自動化測試），並清理舊版 in-source `qmake` 編譯殘留物。
+- **純黑灰無縫 FILL 工作區**：採中性黑灰主題與多 DPI 向量圖示，結合左側 16:9 影片預覽、右側時間排序字幕清單與下方多軌時間軸，並保留「檔案・編輯・字幕・軌道」傳統選單列與完整快捷鍵。
+- **視覺化預覽編輯**：預覽、清單與時間軸以穩定 ID 同步選取；支援畫面上拖曳定位、四角等比調整字級、左右拉寬控制換行、方向鍵微調、畫面吸附（桃亮紅 `#FF3B6B` 導線）、對齊／等距分布與全螢幕預覽。
+- **滑出式快捷樣式列與三層繼承**：選取字幕時於清單頂部自動展開符號式快捷列（文字色、字型、`A-`/`A+`、`B`/`I`/`U`/`S`）；完整樣式支援「專案 → 軌道 → 字幕」三層逐欄繼承與覆寫。
+- **多軌時間軸與歷史管理**：支援多軌新增／重排／獨立控制（預覽可見、鎖定、影片輸出）、拖曳跨軌與裁邊、8 px 吸附、F1／F2 快速打軸、批次平移與最多 200 筆 `QUndoStack` 復原／重做。
+- **SSP 專案與 SRT 交換**：`.ssp`（UTF-8 JSON，Schema 2，向下相容 Schema 1）以原子寫入保存完整軌道、樣式、定位與媒體相對路徑；另支援標準 UTF-8 `.srt` 匯入與匯出。
+- **所見即所得 MP4 影片輸出**：預覽與匯出共用 `SubtitleRenderer`（1080p 參考座標＋透明 PNG 合成），透過 FFmpeg／ffprobe 輸出 H.264／AAC MP4；支援將 `ffmpeg`／`ffprobe` 直接放置於程式旁的 `ffmpeg/` 資料夾免設定使用。
 
-歷史驗證紀錄涵蓋 v2.3.0-beta 的 CMake／qmake 建置與 CTest 10/10，以及 v2.2.0-beta 的 100%／150% DPI 與 FFmpeg 實機驗收。 [v2.3.0 測試紀錄](doc/verification/TEST_REPORT.md#v230-beta-模組整併與回歸驗證) · [v2.2.0 實機驗收報告](doc/verification/V2_2_0_GUI_VERIFICATION.md)
+## 快速開始
+
+### 環境需求
+
+- **開發建置**：Qt 6.5+（`Widgets`、`Multimedia`）、C++17 編譯器、CMake + Ninja（或 `qmake`）
+- **影片資訊探測與 MP4 輸出**：[FFmpeg 與 ffprobe](doc/guide/FFMPEG_INSTALL.md)（支援放置於執行檔旁的 `ffmpeg/` 資料夾、系統 `PATH` 或於程式內手動指定）
+
+### CMake 建置與執行（Windows PowerShell 範例）
+
+請依本機 Qt 安裝路徑調整環境變數：
+
+```powershell
+$env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\Ninja;" + $env:PATH
+& C:/Qt/Tools/CMake_64/bin/cmake.exe -S SubtitleStudio -B SubtitleStudio/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH=C:/Qt/6.11.2/mingw_64
+& C:/Qt/Tools/CMake_64/bin/cmake.exe --build SubtitleStudio/build -j 4
+& C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir SubtitleStudio/build --output-on-failure
+& ./SubtitleStudio/build/SubtitleStudio.exe
+```
+
+詳細建置、操作流程與外部工具設定請見 [使用指南](doc/guide/README.md) 與 [FFmpeg 安裝指南](doc/guide/FFMPEG_INSTALL.md)。
 
 ## 版本紀錄
 
-下表依發布版本由新到舊排列。完整變更及早期版本請參閱 [CHANGELOG](doc/history/CHANGELOG.md)。
+下表依發布版本由新到舊排列，完整變更與早期里程碑請參閱 [CHANGELOG](doc/history/CHANGELOG.md)。
 
-| 版本 | 主要變更 | 開發／驗收日誌 |
+| 版本 | 主要變更 | 開發／驗證紀錄 |
 | --- | --- | --- |
-| [v2.3.3-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.3-beta) | 修復 5 項執行期錯誤、10,000 筆重疊拖曳預覽提速 29.2 倍、CMake 共用靜態庫優化、全專案易讀排版與繁體中文註解重構、介面與系統對話框人性化中文化、CMake／qmake 零警告與 CTest 10/10＋FFmpeg 8.1 實機驗證 | [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證) |
+| [v2.3.3-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.3-beta) | 修復 5 項執行期錯誤、10,000 筆重疊拖曳預覽提速 29.2 倍、CMake 共用靜態庫優化、全專案易讀重構與繁體中文介面潤飾、CTest 10/10 與 FFmpeg 實機驗證 | [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證) |
 | [v2.3.2-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.2-beta) | 時間軸吸附與命中索引、預覽順位查表、邊界防護、繁體中文註解與回歸案例 | [靜態檢查](doc/verification/TEST_REPORT.md#v232-beta-靜態檢查) |
 | [v2.3.1-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.1-beta) | 可讀性改善、共用字幕邏輯、減少重複的資料處理 | [靜態檢查](doc/verification/TEST_REPORT.md#v231-beta-靜態檢查) |
-| [v2.3.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.0-beta) | 正式原始碼高內聚整併（32 → 19 個 `.h/.cpp`，移除 13 個微型檔、保留 6 個 `.ui`）、清理舊 `qmake` 殘留物、CMake／qmake／CTest 10/10 全數通過 | [測試紀錄](doc/verification/TEST_REPORT.md#v230-beta-模組整併與回歸驗證) |
+| [v2.3.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.0-beta) | 正式原始碼高內聚整併（32 → 19 個 `.h/.cpp`，保留 6 個 `.ui`）、清理舊建置殘留、CMake／qmake／CTest 10/10 通過 | [測試紀錄](doc/verification/TEST_REPORT.md#v230-beta-模組整併與回歸驗證) |
 | [v2.2.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.2.0-beta) | 黑灰無縫 FILL 主題、傳統選單列、5 個獨立 `.ui` 對話框、滑出符號快捷樣式列、清單時間排序與欄序重排、桃亮紅吸附導線、實機 CTest 10/10 與 FFmpeg MP4 驗收 | [v2.2.0](doc/verification/V2_2_0_GUI_VERIFICATION.md) |
-| [v2.1.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.1.0-beta) | 視覺化與多選編輯、三層樣式、正規化定位、SSP Schema 2、來源探測與輸出快取 | [v2.1.0](doc/verification/V2_1_0_DEVELOPMENT.md) |
-| [v2.0.5-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.5-beta) | 背景探測媒體、在 SSP Schema 1 保存專案樣式、重用暫存字幕 PNG | [v2.0.5](doc/verification/V2_0_5_DEVELOPMENT.md) |
-| [v2.0.4-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.4-beta) | 以共用 Qt 排版與透明影像合成字幕、使用 1080p 參考字級、切換編輯外框 | [v2.0.4](doc/verification/V2_0_4_DEVELOPMENT.md) |
+| [v2.1.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.1.0-beta) | 視覺化與多選編輯、三層樣式繼承、正規化定位、SSP Schema 2、來源探測與輸出快取 | [v2.1.0](doc/verification/V2_1_0_DEVELOPMENT.md) |
+| [v2.0.5-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.5-beta) | 背景探測媒體、於 SSP Schema 1 保存專案樣式、重用暫存字幕 PNG | [v2.0.5](doc/verification/V2_0_5_DEVELOPMENT.md) |
+| [v2.0.4-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.4-beta) | 以共用 Qt 排版與透明影像合成字幕、採用 1080p 參考字級、切換編輯外框 | [v2.0.4](doc/verification/V2_0_4_DEVELOPMENT.md) |
 | [v2.0.3-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.3-beta) | 重整影片字幕預覽、強化來源及影音時間檢查、驗證輸出影格數 | [v2.0.3](doc/verification/V2_0_3_DEVELOPMENT.md) |
 | [v2.0.2-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.2-beta) | 修正匯出提交與取消競態，統一音訊串流索引，加強時間驗證 | [v2.0.2](doc/verification/V2_0_2_DEVELOPMENT.md) |
 | [v2.0.1-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.1-beta) | 新增 ffprobe 探測與音訊選擇，檢查輸出路徑，驗證容器與解碼 | [v2.0.1](doc/verification/V2_0_1_DEVELOPMENT.md) |
-| [v2.0.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.0-beta) | 新增非同步 MP4 H.264／AAC 輸出、進度與取消。當時的字幕合成採用 ASS | [v2.0.0](doc/history/CHANGELOG.md#v200-beta) |
+| [v2.0.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.0.0-beta) | 新增非同步 MP4 H.264／AAC 輸出、進度與取消（當時採用 ASS 合成） | [v2.0.0](doc/history/CHANGELOG.md#v200-beta) |
 
-## 建置與文件
+## 文件導覽
 
-- [建置、使用指南及 FFmpeg 安裝](doc/guide/README.md)
-- [開發者指南與架構](doc/technical/ARCHITECTURE.md) · [SSP 專案格式](doc/technical/PROJECT_FORMAT.md)
-- [v2.1.0-beta 功能規格](doc/design/V2_1_0_FUNCTIONAL_SPEC.md) · [GUI 技術交接](doc/design/V2_1_0_GUI_HANDOFF.md)
+- **使用與安裝**：[建置與使用指南](doc/guide/README.md) · [外部工具安裝：FFmpeg](doc/guide/FFMPEG_INSTALL.md)
+- **技術與架構**：[開發者指南與架構](doc/technical/ARCHITECTURE.md) · [SSP 專案格式](doc/technical/PROJECT_FORMAT.md)
+- **規格與設計**：[v2.1.0-beta 功能規格](doc/design/V2_1_0_FUNCTIONAL_SPEC.md) · [GUI 技術交接](doc/design/V2_1_0_GUI_HANDOFF.md)
+- **測試與歷史**：[版本紀錄（CHANGELOG）](doc/history/CHANGELOG.md) · [驗證與測試紀錄](doc/verification/TEST_REPORT.md) · [清理紀錄](doc/history/CLEANUP.md)
 
 ## 專題與歸檔
 
 - [專題企畫書](doc/project/12組專題企畫書.pdf) · [期末專題](doc/project/12組期末專題.pdf)
-- [歷史 GUI 截圖](doc/images/gui-remake.png) · [歷史開發文件](doc/archive) · [清理紀錄](doc/history/CLEANUP.md)
+- [歷史 GUI 截圖](doc/images/gui-remake.png) · [歷史開發文件](doc/archive)

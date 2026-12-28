@@ -1,6 +1,6 @@
 # GUI remake 修改與驗證
 
-分支：codex/GUI-remake（整合至 main，版本 v1.1.0-beta）。
+已整合至 `main`（版本 `v1.1.0-beta`）。
 所有文件、測試與建置均位於本專案目錄。示意.svg 僅用作配置參考，依後續要求改用 Dark 深色主題。
 
 ## 修改
@@ -32,7 +32,7 @@ $env:PATH = 'C:/Qt/6.11.2/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;C:/Qt/Tools/
 & ./SubtitleStudio/build-gui-remake/SubtitleStudio.exe
 ~~~
 
-開始工作前已有的修改（Makefile、debug 產物、sample.srt 等）保留，未納入任何提交。本次 GUI 修改以「更新GUI介面」提交；原先無關的本機變更不納入提交。
+本次 GUI 修改獨立提交，不混入無關的本機變更或建置產物。
 
 ## Dark 主題更新
 - 保留目前 GUI 配置，將面板、選單、工具列、表格、輸入框、Qt 對話框與時間軸改為深底淺字。

@@ -1,6 +1,6 @@
 # Subtitle Studio v2.1.0-beta GUI 交接
 
-本文件給星極，涵蓋 v2.1.0-beta 已接通的操作、資料和介面。功能分級見開發日誌。實機驗收清單尚未執行。 [開發日誌](../verification/V2_1_0_DEVELOPMENT.md)
+本文件為 v2.1.0-beta 的 GUI 設計交接說明，涵蓋已接通的操作、資料與介面。功能分級見開發日誌，實機驗收清單尚未執行。 [開發日誌](../verification/V2_1_0_DEVELOPMENT.md)
 
 ## 功能入口與流程
 

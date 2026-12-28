@@ -1,6 +1,6 @@
-# SSP 專案格式 — v2.1.0-beta
+# SSP 專案格式（Schema 2）
 
-`.ssp` 是 UTF-8 JSON。這版可讀取 Schema 1 和 2，儲存一律寫入整數 `schemaVersion: 2`，並更新 `appVersion`。載入 Schema 1 會遷移到記憶體，原檔可用「另存專案」保留。舊版應用程式可能無法開啟 Schema 2。
+`.ssp` 是 UTF-8 JSON 專案檔（適用於 v2.1.0-beta 至目前版本）。現行版本可讀取 Schema 1 與 Schema 2，儲存時一律寫入整數 `schemaVersion: 2` 並更新 `appVersion`。載入 Schema 1 會於記憶體自動遷移，原檔可透過「另存專案」保留；舊版應用程式可能無法開啟 Schema 2。
 
 ### Schema 2 根物件
 
@@ -56,48 +56,26 @@
 
 SRT 保留文字與毫秒時間，照開始時間、軌道順序及 ID 匯出所有字幕。Schema 的樣式、位置、軌道旗標及 ID 只由 SSP 保存。
 
-### Schema 1 歷史格式
+### Schema 1 歷史格式（v1.4.0-beta ～ v2.0.5-beta）
 
-`.ssp` contains UTF-8 JSON. `format` is `SubtitleStudioProject`; `schemaVersion`
-was the integer 1, independent of application version. Unsupported schemas are
-rejected before changing the output object. Future migrations must explicitly
-validate and convert into a temporary document before applying it.
+`.ssp` Schema 1 為 UTF-8 JSON，`format` 固定為 `SubtitleStudioProject`，`schemaVersion` 為整數 `1`（獨立於應用程式版本號）。不支援的 Schema 版本會直接拒絕載入並保留目前文件。
 
-| Field | Type / constraint |
+| 欄位 | 型別與規則 |
 | --- | --- |
-| format | string, exactly SubtitleStudioProject |
-| schemaVersion | integer, exactly 1 |
-| appVersion | string identifying creator |
-| name | string |
-| videoPath | string, relative to project directory preferred; empty allowed |
-| tracks | nonempty ordered array of {id: integer, name: nonempty string} |
-| cues | array of {id: integer, trackId: integer, startMs: integer, endMs: integer, text: string} |
-| position | integer milliseconds, 0 through 3599999999999 |
-| zoom | integer milliseconds per pixel, 1 through 1000000 |
-| snapping, autoFollow | booleans |
-| selectedTrack | integer referencing an existing track |
-| nextCueId, nextTrackId | positive integers greater than all corresponding IDs |
+| `format` | 字串，必須為 `SubtitleStudioProject` |
+| `schemaVersion` | 整數，必須為 `1` |
+| `appVersion`、`name` | 字串（建立版本與專案名稱） |
+| `videoPath` | 字串，優先儲存相對專案目錄的路徑（可為空，跨磁碟機時保留絕對路徑） |
+| `tracks` | 非空有序陣列，每項為 `{id: integer, name: nonempty string}` |
+| `cues` | 字幕陣列，每項為 `{id, trackId, startMs, endMs, text}` |
+| `position` | 播放位置（整數毫秒，`0`～`3599999999999`） |
+| `zoom` | 時間軸縮放比例（整數 `1`～`1000000` ms/px） |
+| `snapping`、`autoFollow` | 時間吸附與自動跟隨，布林值 |
+| `selectedTrack` | 參照既有軌道 ID 的整數 |
+| `nextCueId`、`nextTrackId` | 正整數，各自必須大於目前全部對應 ID |
 
-IDs must be unique within their respective collection and between 1 and
-9007199254740991 inclusive, to retain exact JSON numeric interoperability.
-Display numbers are regenerated from document order and are not identities.
-Cue times satisfy 0 <= startMs < endMs < 3600000000000. The codec does not clamp
-cues to video duration. Unicode and multiline strings are preserved.
-Unknown additional fields are accepted; missing or incorrectly typed required
-fields, duplicate IDs, dangling track references and invalid UTF-8/JSON fail.
-
-Loading resolves relative video paths against the project directory without
-requiring that the media exists. Saving recalculates a relative path for the
-new project location (including Save As); QDir retains absolute paths when a
-relative path cannot be represented. Video bytes are never copied or embedded.
-The GUI displays missing-media guidance and supports relinking without rebuilding the document. Playback restoration waits for successful loading, duration and seekability.
-
-Saving validates first, then uses QSaveFile for atomic replacement. Only a
-successful commit counts as a successful save. The caller remains responsible
-for updating its path and history clean state after success.
-
-SRT can exchange cue text and times, but cannot represent track identity,
-ordering, project settings or cue identity. The GUI separates SRT exchange from project save; export never changes the project path or clean state.
+- **相容性與驗證**：ID 須於各自集合內唯一且落在 JSON 精確整數範圍（`1`～`9007199254740991`）；接受未知附加欄位，缺少必填欄位、型別錯誤、重複 ID、懸空軌道參照或無效 UTF-8／JSON 皆拒絕載入。舊檔中的重複軌道名稱保留原 ID 與字幕關聯，於介面提示並以 `#ID` 區分。
+- **儲存與媒體**：載入時不強制媒體檔案存在，亦不複製或嵌入影片；儲存前先完整驗證，再透過 `QSaveFile` 原子寫入。SRT 匯出不改變專案路徑與未儲存狀態。
 
 ```json
 {
@@ -118,43 +96,17 @@ ordering, project settings or cue identity. The GUI separates SRT exchange from 
 }
 ```
 
-Schema 1 is unchanged in v1.5.2-beta. Track names must be nonblank. Legacy duplicate
-names remain accepted and are preserved with their IDs and cue references; the GUI
-warns and labels selectors with #ID. New/renamed tracks reject duplicate trimmed
-names. Colors are derived from IDs and are not serialized. Existing zoom values
-1..1000000 remain readable; normal wheel zoom is 1..1000 subject to the safe integer
-scroll range. Fullscreen and clipboard state are not stored in projects.
+#### v2.0.5-beta 專案字幕樣式擴充（Schema 1 相容）
 
-## v2.0.0-beta
-
-字幕外框依文字與內距獨立量測，最大為 Fit 影片寬度 90%，最低字型 10 logical pixels。略過無法容納的字幕後繼續排列，保留溢出提示。無有效影片時禁止剪下，保留複製及文字編輯器原生操作。一般及全螢幕共用排列邏輯；schema 1 與 SRT 不變。
-
-未來版本待處理：影片搬移後自動搜尋及立即重新連結；不同路徑重新連結時保留播放位置。
-
-本版僅靜態檢查，未建置或執行測試。
-
-Video export in v2.0.0-beta does not change schema 1. Export settings are local
-QSettings preferences, not project fields. Cue IDs, track IDs, millisecond times,
-undo history and dirty state are never rewritten by export. Duration clipping
-and ASS time rounding affect only the temporary export copy.
-
-v2.0.1-beta keeps schema 1 unchanged. Refactoring the codec into projectfile.cpp
-changes translation-unit boundaries only. Export-specific metadata, selected audio
-and job snapshots remain outside SSP; source cue IDs, times and order stay intact.
-
-The v2.0.4-beta 1080p reference subtitle size is a local application preference in QSettings. It requires no SSP or SRT field, and the schema remains 1.
-
-## v2.0.5-beta 專案字幕樣式
-
-Schema 仍為 1。新增可選的頂層 subtitleStyle 物件。舊檔若無此物件，會採內建樣式與 1080p 基準字級 36。若出現此物件，欄位須完整，非法資料會使載入失敗並保留目前文件。新版儲存時寫入樣式。在舊版應用程式重新儲存，新欄位可能被捨棄。
+v2.0.5-beta 維持 `schemaVersion: 1`，新增可選頂層物件 `subtitleStyle`。舊檔若缺少此欄位，載入時採內建樣式（1080p 基準字級 `36`）；若存在此物件則須包含所有必填樣式欄位且數值合法，否則拒絕載入並保留原專案：
 
 | 欄位 | 格式 |
 | --- | --- |
-| family、size、weight | 非空字型名稱（最多 128 字元）、整數 12–96、Qt 字重整數 1–1000 |
-| textColor、outlineColor、outlineWidth | #AARRGGBB 顏色與 0–24 參考像素的描邊 |
-| horizontalAlignment | Qt 左／右／水平置中值 1、2、4 |
-| position | 水平錨點 0–1 |
-| lineSpacing、trackSpacing、horizontalPadding、verticalPadding | 0–108 參考像素 |
-| safeHorizontal、safeVertical | 單側安全邊界比例 0–0.45 |
+| `family`、`size`、`weight` | 非空字型名稱（最多 128 字元）、整數 12–96、Qt 字重整數 1–1000 |
+| `textColor`、`outlineColor`、`outlineWidth` | `#AARRGGBB` 顏色與 0–24 參考像素描邊 |
+| `horizontalAlignment` | Qt 水平對齊值：`1`（靠左）、`2`（靠右）、`4`（置中） |
+| `position` | 水平錨點 `0`–`1` |
+| `lineSpacing`、`trackSpacing`、`horizontalPadding`、`verticalPadding` | 各 `0`–`108` 參考像素 |
+| `safeHorizontal`、`safeVertical` | 單側安全邊界比例 `0`–`0.45` |
 
-所有數字須為有限值。樣式屬於整個專案。SRT 不包含這些欄位。
+所有數值須為有限值；SRT 格式不包含上述樣式欄位。

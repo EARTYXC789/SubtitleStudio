@@ -1,6 +1,6 @@
 # Subtitle Studio v2.2.0-beta GUI 設計整合與實機驗收紀錄
 
-- **工作分支**：`feat/gui-v2.2.0-beta`（自 `main` 切出，**未合併至 `main`**）
+- **開發分支**：`feat/gui-v2.2.0-beta`（已完成並整合至 `main`）
 - **功能基準**：`v2.1.0-beta`（tag 維持指向 `090bd90ab6e8e73f5c84d6caf991f98de62ab7a4`）
 - **版本號**：`v2.2.0-beta`（`SubtitleStudio/version.h`、`CMakeLists.txt`、`SubtitleStudio.pro`、`mainwindow.ui`）
 
@@ -23,7 +23,6 @@
 
 - **新增**：`SubtitleStudio/studiotheme.h`, `SubtitleStudio/studiotheme.cpp`, `SubtitleStudio/studioicons.h`, `SubtitleStudio/studioicons.cpp`, `SubtitleStudio/subtitlestyledialog.ui`, `SubtitleStudio/subtitleplacementdialog.ui`, `SubtitleStudio/exportvideodialog.ui`, `SubtitleStudio/ffmpegconfigdialog.ui`, `SubtitleStudio/shifttimedialog.ui`, `doc/verification/V2_2_0_GUI_VERIFICATION.md`
 - **修改**：`SubtitleStudio/version.h`, `SubtitleStudio/mainwindow.ui`, `SubtitleStudio/mainwindow.h`, `SubtitleStudio/mainwindow.cpp`, `SubtitleStudio/subtitleeditor.cpp`, `SubtitleStudio/videopreviewwidget.h`, `SubtitleStudio/videopreviewwidget.cpp`, `SubtitleStudio/subtitlerenderer.cpp`, `SubtitleStudio/timelinewidget.cpp`, `SubtitleStudio/CMakeLists.txt`, `SubtitleStudio/SubtitleStudio.pro`, `SubtitleStudio/tests/week3_tests.cpp`（配合時間排序清單更新 3 處舊版建立順序的列號斷言）
-- **保留未納入提交**：工作樹原有 `SubtitleStudio/tests/sample.srt`
 
 ## 三、既有介面與相容性核對
 

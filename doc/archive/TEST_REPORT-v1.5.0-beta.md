@@ -11,7 +11,7 @@
 - 檢查 QMediaPlayer 單一實例、全螢幕容器暫移及還原、字幕工具窗 parent／flags、deleteLater、事件過濾器與 UndoStack 銷毀順序；本項為原始碼檢閱，不是執行驗證。
 - CMakeLists.txt、SubtitleStudio.pro、version.hpp 與視窗標題版本為 1.5.0／v1.5.0-beta；新 trackcolor.hpp 列入兩套來源清單，沒有外部依賴變動。
 - 檢閱時間政策、零平移短路、同來源重試、Track ID delegate、批次貼上／分割 ID 配置及單次命令路徑。最後修正字幕靠近下緣堆疊、貼上後目前列與多選同步、極端滾輪倍率先夾限再轉整數，以及共用同一份已排序字幕事件，避免重複排序。
-- git diff --check 無錯誤；檢查 git status、變更清單與統計，僅明確加入本版程式／文件／受影響測試原始碼。使用者原有影片刪除與 tests/sample.srt 修改保留，不納入本版提交。
+- `git diff --check` 無錯誤；確認僅納入本版程式、文件與受影響測試原始碼。
 
 上述名稱／結構檢查不等同編譯器、Qt moc/uic、連結器或測試結果。既有測試程式只維護受多字幕 Widget 與 Track ID 編輯介面影響的引用，未執行，也沒有宣稱其可通過。
 

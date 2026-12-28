@@ -1,5 +1,6 @@
 #include "videoexporter.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -39,7 +40,10 @@
 QString VideoExporter::resolveExecutable(const QString &path)
 {
     if (path.trimmed().isEmpty()) {
-        return QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+        const QString bundled = QStandardPaths::findExecutable(
+            QStringLiteral("ffmpeg"),
+            {QCoreApplication::applicationDirPath() + QStringLiteral("/ffmpeg")});
+        return bundled.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("ffmpeg")) : bundled;
     }
     const QFileInfo info(path);
     return (info.isFile() && info.isExecutable()) ? info.absoluteFilePath() : QString();

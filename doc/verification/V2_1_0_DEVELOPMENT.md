@@ -1,6 +1,6 @@
 # v2.1.0-beta 開發日誌
 
-基準為 `main` 及 `v2.0.5-beta` 的 `6ff76a37fec65682347fe49e823b33493db08cdc`。本階段在既有視窗與共用字幕渲染上加上可操作的視覺編輯。工作樹原有的 `SubtitleStudio/tests/sample.srt` 修改保留在發布範圍外。 [原始功能規格](../design/V2_1_0_FUNCTIONAL_SPEC.md)
+基準為 `main` 及 `v2.0.5-beta` 的 `6ff76a37fec65682347fe49e823b33493db08cdc`。本階段在既有視窗與共用字幕渲染上加上可操作的視覺編輯。 [原始功能規格](../design/V2_1_0_FUNCTIONAL_SPEC.md)
 
 ## 分階段實作
 
