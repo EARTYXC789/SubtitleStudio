@@ -97,6 +97,9 @@ qint64 defaultCueEndMs(qint64 startMs, qint64 videoDurationMs)
 SubtitleStyle loadDefaultProjectStyle()
 {
     SubtitleStyle style;
+    style.family = SubtitleStyles::automaticFontFamily;
+    style.size = SubtitleStyles::defaultCueSize;
+    style.weight = SubtitleStyles::defaultCueWeight;
     bool valid = false;
     const int savedSize = QSettings().value(QStringLiteral("subtitle/fontSize1080"), style.size).toInt(&valid);
     if (valid && savedSize >= 12 && savedSize <= 96) {
@@ -460,9 +463,13 @@ MainWindow::MainWindow(QWidget *parent)
             btn->setText(label);
             btn->setToolTip(act->text());
             btn->setEnabled(act->isEnabled());
+            btn->setVisible(act->isVisible());
             btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
             connect(btn, &QToolButton::clicked, act, &QAction::trigger);
-            connect(act, &QAction::changed, btn, [btn, act]() { btn->setEnabled(act->isEnabled()); });
+            connect(act, &QAction::changed, btn, [btn, act]() {
+                btn->setEnabled(act->isEnabled());
+                btn->setVisible(act->isVisible());
+            });
             ui->tableBarLayout->addWidget(btn);
         }
     };
@@ -3757,9 +3764,9 @@ void MainWindow::autoSubtitle()
     }
     SubtitleTrack speechTrack{trackId, name};
     speechTrack.styleOverride.insert("textColor", QColor(Qt::white));
-    speechTrack.styleOverride.insert("size", 96);
-    speechTrack.styleOverride.insert("family", QStringLiteral("Microsoft JhengHei"));
-    speechTrack.styleOverride.insert("weight", int(QFont::Bold));
+    speechTrack.styleOverride.insert("family", SubtitleStyles::automaticFontFamily);
+    speechTrack.styleOverride.insert("size", SubtitleStyles::defaultCueSize);
+    speechTrack.styleOverride.insert("weight", int(SubtitleStyles::defaultCueWeight));
     for (SubtitleItem &cue : recognized) {
         cue.id = nextCueId++;
         cue.trackId = trackId;

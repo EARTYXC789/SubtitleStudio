@@ -29,6 +29,8 @@ public:
     void reject() override;
 
 private:
+    friend struct PlayerChecks;
+
     enum class Stage { Idle, Audio, Recognize };
 
     void start();

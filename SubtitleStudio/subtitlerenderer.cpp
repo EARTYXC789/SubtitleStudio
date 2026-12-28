@@ -33,7 +33,8 @@ bool isGenericFontFamily(const QString &family)
     return folded == QStringLiteral("sans serif")
         || folded == QStringLiteral("sans-serif")
         || folded == QStringLiteral("serif")
-        || folded == QStringLiteral("monospace");
+        || folded == QStringLiteral("monospace")
+        || family == SubtitleStyles::automaticFontFamily;
 }
 
 // 量測單筆字幕字框並建立 QTextLayout 段落排版；超出可用空間時回傳 false 以觸發溢位提示。
@@ -312,6 +313,9 @@ SubtitleLayout SubtitleRenderer::layout(double displayAspect,
             box.actualFamily = cached->actualFamily;
         } else {
             QFont font(effectiveStyle.family);
+            if (effectiveStyle.family == SubtitleStyles::automaticFontFamily) {
+                font.setFamilies({QStringLiteral("Arial"), QStringLiteral("PMingLiU")});
+            }
             font.setPixelSize(effectiveStyle.size);
             font.setWeight(effectiveStyle.weight);
             font.setItalic(effectiveStyle.italic);

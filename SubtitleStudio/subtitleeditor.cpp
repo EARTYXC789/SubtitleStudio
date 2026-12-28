@@ -22,7 +22,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFontComboBox>
-#include <QFontDialog>
+#include <QFontDatabase>
 #include <QFontInfo>
 #include <QFormLayout>
 #include <QHash>
@@ -169,10 +169,6 @@ QVariant parsePropertyInput(const SubtitleStyles::Property &field, const QString
         }
         return QVariant::fromValue(color);
     }
-    if (field.type == Type::Family) {
-        return text.trimmed();
-    }
-
     bool ok = false;
     const double number = text.toDouble(&ok);
     if (!ok || !SubtitleStyles::valid(field, number)) {
@@ -442,6 +438,7 @@ struct SubtitleEditor::State {
 
     // 滑出式符號快捷樣式列元件（僅於有選取字幕時展開）
     SlidePanel *quickPanel = nullptr;
+    QAction *quickPanelAction = nullptr;
     QToolButton *quickColor = nullptr;
     QFontComboBox *quickFont = nullptr;
     QToolButton *quickSizeDown = nullptr;
@@ -692,6 +689,7 @@ void SubtitleEditor::State::editStyles(Scope scope)
         QComboBox *mode;
         QLineEdit *text;
         QComboBox *choices;
+        QCheckBox *checkBox;
         QPushButton *extra;
         ColorSwatch *swatch;
         bool initiallyOverridden;
@@ -726,6 +724,9 @@ void SubtitleEditor::State::editStyles(Scope scope)
             if (control.choices) {
                 control.choices->setEnabled(modeIdx == 1);
             }
+            if (control.checkBox) {
+                control.checkBox->setEnabled(modeIdx == 1);
+            }
             if (control.text) {
                 control.text->setEnabled(modeIdx == 1);
             }
@@ -759,9 +760,14 @@ void SubtitleEditor::State::editStyles(Scope scope)
                 continue;
             }
 
-            const QVariant parsed = control.choices
-                ? control.choices->currentData()
-                : parsePropertyInput(prop, control.text->text());
+            QVariant parsed;
+            if (control.choices) {
+                parsed = control.choices->currentData();
+            } else if (control.checkBox) {
+                parsed = control.checkBox->isChecked();
+            } else {
+                parsed = parsePropertyInput(prop, control.text->text());
+            }
             if (control.swatch) {
                 control.swatch->setColor(parsed.isValid() ? parsed.value<QColor>() : QColor());
             }
@@ -897,22 +903,39 @@ void SubtitleEditor::State::editStyles(Scope scope)
         line->addWidget(modeCombo);
 
         FieldControl control{
-            field, tabIdx, dot, modeCombo, nullptr, nullptr, nullptr, nullptr, isOverridden, isMixed
+            field, tabIdx, dot, modeCombo, nullptr, nullptr, nullptr, nullptr, nullptr,
+            isOverridden, isMixed
         };
 
-        if (field.type == Type::Horizontal || field.type == Type::Vertical || field.type == Type::Boolean) {
+        if (field.type == Type::Boolean) {
+            auto *checkBox = new QCheckBox(tr("開啟"), row);
+            checkBox->setObjectName(QStringLiteral("styleValue_") + key);
+            checkBox->setAccessibleName(QString::fromUtf8(field.label));
+            checkBox->setChecked(firstValue.toBool());
+            line->addWidget(checkBox, 1);
+            control.checkBox = checkBox;
+            QObject::connect(checkBox, &QCheckBox::toggled, &liveUpdates, refresh);
+        } else if (field.type == Type::Family || field.type == Type::Horizontal || field.type == Type::Vertical) {
             auto *choices = new QComboBox(row);
-            if (field.type == Type::Horizontal) {
+            if (field.type == Type::Family) {
+                choices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+                choices->setMinimumContentsLength(16);
+                choices->setMaxVisibleItems(16);
+                choices->addItem(tr("自動（新細明體／Arial）"), SubtitleStyles::automaticFontFamily);
+                for (const QString &family : QFontDatabase::families()) {
+                    choices->addItem(family, family);
+                }
+                if (choices->findData(firstValue) < 0) {
+                    choices->insertItem(1, firstValue.toString(), firstValue);
+                }
+            } else if (field.type == Type::Horizontal) {
                 choices->addItem(tr("靠左"), int(Qt::AlignLeft));
                 choices->addItem(tr("置中"), int(Qt::AlignHCenter));
                 choices->addItem(tr("靠右"), int(Qt::AlignRight));
-            } else if (field.type == Type::Vertical) {
+            } else {
                 choices->addItem(tr("靠上"), int(Qt::AlignTop));
                 choices->addItem(tr("置中"), int(Qt::AlignVCenter));
                 choices->addItem(tr("靠下"), int(Qt::AlignBottom));
-            } else {
-                choices->addItem(tr("關閉"), false);
-                choices->addItem(tr("開啟"), true);
             }
             choices->setObjectName(QStringLiteral("styleValue_") + key);
             choices->setCurrentIndex(choices->findData(firstValue));
@@ -929,7 +952,7 @@ void SubtitleEditor::State::editStyles(Scope scope)
 
             auto *input = new QLineEdit(formatPropertyText(field, firstValue), row);
             input->setObjectName(QStringLiteral("styleValue_") + key);
-            input->setMaxLength(field.type == Type::Family ? 128 : (field.type == Type::Color ? 9 : 32));
+            input->setMaxLength(field.type == Type::Color ? 9 : 32);
             control.text = input;
             line->addWidget(input, 1);
             QObject::connect(input, &QLineEdit::textChanged, &liveUpdates, refresh);
@@ -943,18 +966,6 @@ void SubtitleEditor::State::editStyles(Scope scope)
                         QColor(input->text()), &dialog, tr("顏色與透明度"), QColorDialog::ShowAlphaChannel);
                     if (color.isValid()) {
                         input->setText(color.name(QColor::HexArgb).toUpper());
-                    }
-                });
-            } else if (field.type == Type::Family) {
-                auto *fontBtn = new QPushButton(tr("選字型…"), row);
-                line->addWidget(fontBtn);
-                control.extra = fontBtn;
-                QObject::connect(fontBtn, &QPushButton::clicked, &dialog, [input, &dialog]() {
-                    bool ok = false;
-                    const QFont picked =
-                        QFontDialog::getFont(&ok, QFont(input->text()), &dialog, tr("選擇字幕字型"));
-                    if (ok && !picked.family().trimmed().isEmpty()) {
-                        input->setText(picked.family());
                     }
                 });
             }
@@ -1400,11 +1411,8 @@ void SubtitleEditor::State::buildQuickBar(QObject *context, QToolBar *toolbar, Q
     line->addWidget(quickStrikeOut);
 
     quickPanel->finishSetup();
-    if (beforeAction) {
-        toolbar->insertWidget(beforeAction, quickPanel);
-    } else {
-        toolbar->addWidget(quickPanel);
-    }
+    quickPanelAction = beforeAction ? toolbar->insertWidget(beforeAction, quickPanel)
+                                    : toolbar->addWidget(quickPanel);
 
     QObject::connect(quickColor, &QToolButton::clicked, context, [this]() { chooseQuickColor(); });
 
@@ -1449,9 +1457,11 @@ void SubtitleEditor::State::syncQuickBar()
         && std::all_of(items.cbegin(), items.cend(),
                        [this](const SubtitleItem &item) { return track(item.trackId) != nullptr; });
 
+    quickPanelAction->setVisible(show);
     quickPanel->setShown(show);
     quickPanel->body()->setEnabled(show && !selected().isEmpty());
     if (!show) {
+        quickFont->hidePopup();
         return;
     }
 
@@ -1487,13 +1497,15 @@ void SubtitleEditor::State::syncQuickBar()
 
     const QSignalBlocker block(quickFont);
     int fontIndex = -1;
-    if (sameFamily) {
+    const bool automaticFamily = first.family == SubtitleStyles::automaticFontFamily;
+    if (sameFamily && !automaticFamily) {
         fontIndex = quickFont->findText(first.family);
         if (fontIndex < 0) {
             fontIndex = quickFont->findText(QFontInfo(QFont(first.family)).family());
         }
     }
-    quickFont->setPlaceholderText(sameFamily ? first.family : SubtitleEditor::tr("多種字型"));
+    const QString fontLabel = automaticFamily ? SubtitleEditor::tr("自動字型") : first.family;
+    quickFont->setPlaceholderText(sameFamily ? fontLabel : SubtitleEditor::tr("多種字型"));
     quickFont->setCurrentIndex(fontIndex);
 }
 
@@ -1575,6 +1587,9 @@ void SubtitleEditor::State::updateActions()
     const bool visualReady = canEditVisual();
 
     trackStyle->setEnabled(owner && !owner->locked);
+    for (QAction *action : {cueStyle, copyStyle, pasteStyle, useTrackStyle, resetAppearance, scaleFont}) {
+        action->setVisible(!ids.isEmpty());
+    }
     cueStyle->setEnabled(editable);
     copyStyle->setEnabled(ids.size() == 1);
     pasteStyle->setEnabled(editable && styleClipboard.has_value());

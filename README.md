@@ -1,4 +1,4 @@
-# Subtitle Studio — v3.0.0-beta
+# Subtitle Studio — v3.0.1-beta
 
 Subtitle Studio 是一款以 **Qt 6.5+／C++17** 開發的跨平台多軌字幕編輯器，採用純黑灰無縫 FILL 工作區與傳統選單列設計。支援離線語音辨識自動產生字幕（Whisper）、影片預覽視覺化拖曳定位、三層樣式繼承、滑出式快捷樣式列、多軌時間軸互動編修，以及透過 FFmpeg 將預覽一致的字幕直接合成輸出為 MP4 影片。
 
@@ -40,6 +40,7 @@ $env:PATH = "C:\Qt\6.11.2\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\
 
 | 版本 | 主要變更 | 開發／驗證紀錄 |
 | --- | --- | --- |
+| [v3.0.1-beta](https://github.com/EARTYXC789/SubtitleStudio/releases/tag/v3.0.1-beta) | 語音辨識依標點斷句、拆分長句並分配時間，更新中英文字型預設，簡化樣式控制與修正選取狀態 | [版本日誌](doc/history/CHANGELOG.md#v301-beta) |
 | [v3.0.0-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v3.0.0-beta) | 新增離線語音辨識自動產生字幕（`AutoSubtitleDialog` + `whisper.cpp` + FFmpeg 抽音，支援繁中／英／日／自動偵測與單次復原）、FFmpeg 隨附資料夾自動查找、整併外部工具安裝指南與完整文件優化 | [實機驗證紀錄](doc/verification/TEST_REPORT.md#v300-beta-自動產生字幕與實機回歸驗證) |
 | [v2.3.3-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.3-beta) | 修復 5 項執行期錯誤、10,000 筆重疊拖曳預覽提速 29.2 倍、CMake 共用靜態庫優化、全專案易讀重構與繁體中文介面潤飾、CTest 10/10 與 FFmpeg 實機驗證 | [實機驗證紀錄](doc/verification/TEST_REPORT.md#v233-beta-錯誤修復效能優化與實機回歸驗證) |
 | [v2.3.2-beta](https://github.com/EARTYXC789/SubtitleStudio/tree/v2.3.2-beta) | 時間軸吸附與命中索引、預覽順位查表、邊界防護、繁體中文註解與回歸案例 | [靜態檢查](doc/verification/TEST_REPORT.md#v232-beta-靜態檢查) |

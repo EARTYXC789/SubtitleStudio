@@ -21,6 +21,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTextBoundaryFinder>
 #include <QThread>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -33,6 +34,151 @@
 #endif
 
 namespace {
+
+constexpr qsizetype maxCueWidth = 48; // 約 24 個全形字或 48 個半形字。
+constexpr qint64 preferredMinimumCueMs = 300;
+
+qsizetype subtitleCharacterWidth(QStringView grapheme)
+{
+    const char32_t character = grapheme.front().isHighSurrogate() && grapheme.size() > 1
+        ? QChar::surrogateToUcs4(grapheme.front(), grapheme.at(1))
+        : grapheme.front().unicode();
+    switch (QChar::script(character)) {
+    case QChar::Script_Han:
+    case QChar::Script_Hiragana:
+    case QChar::Script_Katakana:
+    case QChar::Script_Hangul:
+    case QChar::Script_Bopomofo:
+        return 2;
+    default:
+        // 包含中文句讀、全形符號及補充平面的圖符。
+        return (character >= 0x3000 && character <= 0x303f)
+            || (character >= 0xff01 && character <= 0xff60)
+            || character >= 0x1f000 ? 2 : 1;
+    }
+}
+
+void appendLengthLimitedCues(const QString &sentence, QStringList &parts)
+{
+    static const QString phraseMarks = QStringLiteral("，、：,:");
+    const QStringView text(sentence);
+    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, sentence);
+    QTextBoundaryFinder lineBreaks(QTextBoundaryFinder::Line, sentence);
+
+    qsizetype start = 0;
+    while (start < text.size()) {
+        graphemes.setPosition(start);
+        qsizetype end = start;
+        qsizetype width = 0;
+        qsizetype lastLineBreak = start;
+        qsizetype lastPhraseBreak = start;
+        QChar lastVisible;
+        for (qsizetype next = graphemes.toNextBoundary(); next >= 0; next = graphemes.toNextBoundary()) {
+            const auto character = text.sliced(end, next - end);
+            width += subtitleCharacterWidth(character);
+            const QChar first = character.front();
+            if (width > maxCueWidth && !first.isSpace() && !first.isPunct()) {
+                break;
+            }
+            if (!first.isSpace()) {
+                lastVisible = first;
+            }
+            end = next;
+            lineBreaks.setPosition(end);
+            if (lineBreaks.isAtBoundary()) {
+                lastLineBreak = end;
+                if (width >= maxCueWidth / 2 && phraseMarks.contains(lastVisible)) {
+                    lastPhraseBreak = end;
+                }
+            }
+        }
+
+        if (end < text.size()) {
+            if (lastPhraseBreak > start) {
+                end = lastPhraseBreak;
+            } else if (lastLineBreak > start) {
+                end = lastLineBreak;
+            }
+        }
+        parts.append(text.sliced(start, end - start).trimmed().toString());
+        start = end;
+        while (start < text.size() && text.at(start).isSpace()) {
+            ++start;
+        }
+    }
+}
+
+QStringList splitRecognizedText(const QString &text)
+{
+    // 句末標點和後面的引號一起保留。英文句點須位於詞尾，以保留小數及詞內的點。
+    static const QRegularExpression sentenceEnd(QStringLiteral(
+        R"re((?:[。！？!?；;…]+|\.+(?=\s|$|[”’"'」』）】》)\]]))[”’"'」』）】》)\]]*)re"));
+    static const QRegularExpression abbreviation(QStringLiteral(
+        R"(\b(?:(?i:mr|mrs|ms|dr|prof|sr|jr|e\.g|i\.e)|(?:[A-Za-z]\.)+[A-Za-z])$)"));
+
+    QStringList parts;
+    qsizetype start = 0;
+    auto boundaries = sentenceEnd.globalMatch(text);
+    while (boundaries.hasNext()) {
+        const auto match = boundaries.next();
+        const qsizetype mark = match.capturedStart();
+        const qsizetype end = match.capturedEnd();
+        if (match.capturedView() == u"." && end < text.size()) {
+            const qsizetype contextStart = qMax(start, mark - 16);
+            if (abbreviation.match(text.mid(contextStart, mark - contextStart)).hasMatch()) {
+                continue;
+            }
+        }
+        appendLengthLimitedCues(text.mid(start, end - start).trimmed(), parts);
+        start = end;
+    }
+    appendLengthLimitedCues(text.mid(start).trimmed(), parts);
+    return parts;
+}
+
+void appendTimedCues(const SubtitleItem &segment, const QStringList &parts, QVector<SubtitleItem> &items)
+{
+    const qint64 duration = segment.endMs - segment.startMs;
+    const qint64 cueCount = parts.size();
+    if (cueCount <= 1 || duration < cueCount) {
+        items.append(segment);
+        return;
+    }
+
+    QVector<qint64> weights;
+    weights.reserve(cueCount);
+    qint64 totalWeight = 0;
+    for (const QString &part : parts) {
+        qint64 weight = 0;
+        QTextBoundaryFinder characters(QTextBoundaryFinder::Grapheme, part);
+        for (qsizetype start = 0; start < part.size(); start = characters.toNextBoundary()) {
+            if (!part.at(start).isSpace() && !part.at(start).isPunct()) {
+                ++weight;
+            }
+        }
+        weight = qMax<qint64>(1, weight);
+        weights.append(weight);
+        totalWeight += weight;
+    }
+
+    // 依各筆文字量分配原時段，取整後仍相鄰，最後一筆保留原結束時間。
+    const qint64 minimum = qMin(preferredMinimumCueMs, duration / cueCount);
+    qint64 elapsed = 0;
+    qint64 cumulativeWeight = 0;
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        cumulativeWeight += weights.at(i);
+        const qint64 target = qRound64(duration * (double(cumulativeWeight) / totalWeight));
+        const qint64 remaining = cueCount - i - 1;
+        const qint64 boundary = remaining == 0 ? duration
+            : qBound(elapsed + minimum, target, duration - remaining * minimum);
+        SubtitleItem cue;
+        cue.startMs = segment.startMs + elapsed;
+        cue.endMs = segment.startMs + boundary;
+        cue.text = parts.at(i);
+        items.append(cue);
+        elapsed = boundary;
+    }
+}
 
 // 優先使用上次選擇的位置，否則尋找程式旁的 whisper 資料夾。
 QString savedOrBundled(const QString &key, const QString &fileName)
@@ -334,7 +480,7 @@ QVector<SubtitleItem> AutoSubtitleDialog::parseResult(const QByteArray &json)
         if (item.text.isEmpty() || !SubtitleTimePolicy::valid(item.startMs, item.endMs)) {
             continue;
         }
-        items.append(item);
+        appendTimedCues(item, splitRecognizedText(item.text), items);
     }
     return items;
 }

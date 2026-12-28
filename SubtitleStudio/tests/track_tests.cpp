@@ -759,12 +759,15 @@ struct TrackChecks {
                       && upper.rect.bottom() < lower.rect.top(),
                   "Fit bounds and caption order");
 
-            const QFontMetricsF metrics(lower.paragraphs.first()->font());
+            const QFont lowerFont = lower.paragraphs.first()->font();
+            const QFontMetricsF metrics(lowerFont);
+            const qreal horizontalPadding = qMax(video->subtitleStyle().horizontalPadding,
+                                                 lowerFont.pixelSize() / 3.0);
             check(lower.rect.width() < upper.rect.width()
                       && upper.rect.width() <= reference.width() * 0.9
                       && lower.rect.width()
                              <= metrics.horizontalAdvance(lower.caption.text)
-                                    + 2 * (video->subtitleStyle().horizontalPadding
+                                    + 2 * (horizontalPadding
                                            + video->subtitleStyle().outlineWidth)
                                     + 1,
                   "individual text widths and Fit 90 percent cap");

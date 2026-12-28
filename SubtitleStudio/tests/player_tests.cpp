@@ -1,14 +1,20 @@
 #include "mainwindow.h"
+#include "autosubtitle.h"
 #include "timelinewidget.h"
 #include "videoexporter.h"
 #include "videopreviewwidget.h"
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QDebug>
+#include <QDialog>
 #include <QElapsedTimer>
 #include <QFontComboBox>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMediaPlayer>
@@ -19,6 +25,7 @@
 #include <QSlider>
 #include <QTableWidget>
 #include <QThread>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 #include <cstdlib>
@@ -43,8 +50,53 @@ static bool waitFor(const std::function<bool()> &predicate)
 }
 
 struct PlayerChecks {
+    static void checkAutoSubtitleSegmentation()
+    {
+        const auto parse = [](const QString &text, qint64 end = 5000) {
+            const QJsonObject segment{
+                {QStringLiteral("offsets"), QJsonObject{{QStringLiteral("from"), 1000},
+                                                       {QStringLiteral("to"), end}}},
+                {QStringLiteral("text"), text},
+            };
+            const QJsonObject result{{QStringLiteral("transcription"), QJsonArray{segment}}};
+            return AutoSubtitleDialog::parseResult(QJsonDocument(result).toJson());
+        };
+
+        const auto spoken = parse(QStringLiteral("「你好！」今天真的很好。"));
+        check(spoken.size() == 2 && spoken[0].text == QStringLiteral("「你好！」")
+                  && spoken[1].text == QStringLiteral("今天真的很好。"),
+              "whisper sentence punctuation keeps closing quotes with the sentence");
+        check(spoken[0].startMs == 1000 && spoken[0].endMs == 2000
+                  && spoken[1].startMs == 2000 && spoken[1].endMs == 5000,
+              "whisper cue time follows the spoken character counts and preserves the full interval");
+
+        const auto english = parse(QStringLiteral("Dr. Lin paid 3.14. Is that right? It is."));
+        check(english.size() == 3 && english[0].text == QStringLiteral("Dr. Lin paid 3.14.")
+                  && english[1].text == QStringLiteral("Is that right?"),
+              "whisper sentence punctuation preserves abbreviations and decimals");
+
+        const auto longEnglish = parse(QStringLiteral("A subtitle can stay with this clause, then continue with the next words."));
+        check(longEnglish.size() == 2 && longEnglish[0].text == QStringLiteral("A subtitle can stay with this clause,")
+                  && longEnglish[1].text == QStringLiteral("then continue with the next words."),
+              "whisper long sentences prefer a phrase break");
+
+        const auto longChinese = parse(QString(60, u'字'), 7000);
+        check(longChinese.size() == 3 && longChinese[0].text.size() == 24
+                  && longChinese[1].text.size() == 24 && longChinese[2].text.size() == 12
+                  && longChinese[0].endMs == 3400 && longChinese[1].endMs == 5800
+                  && longChinese[2].endMs == 7000,
+              "whisper long Chinese text splits at fullwidth boundaries with proportional timing");
+
+        const auto veryShort = parse(QStringLiteral("好！真的嗎？"), 1001);
+        check(veryShort.size() == 1 && veryShort[0].text == QStringLiteral("好！真的嗎？")
+                  && veryShort[0].startMs == 1000 && veryShort[0].endMs == 1001,
+              "whisper extremely short intervals retain all text in a valid cue");
+    }
+
     static void run()
     {
+        checkAutoSubtitleSegmentation();
+
         // 1. 驗證各長寬比來源於 16:9 容器內的等比置中計算
         const QSize testSources[]{
             QSize(1920, 1080),
@@ -68,6 +120,38 @@ struct PlayerChecks {
         w.resize(1180, 820);
         w.show();
         QApplication::processEvents();
+
+        check(w.projectStyle.family == SubtitleStyles::automaticFontFamily && w.projectStyle.size == 72
+                  && w.projectStyle.weight == QFont::ExtraBold,
+              "new project uses the language-aware family, size 72, and weight 800");
+        auto *cueStyleAction = w.findChild<QAction *>(QStringLiteral("actionCueStyle"));
+        auto *quickPanel = w.findChild<QWidget *>(QStringLiteral("quickStylePanel"));
+        check(cueStyleAction && !cueStyleAction->isVisible() && quickPanel && quickPanel->isHidden(),
+              "cue style menu and quick panel are initially hidden without a selection");
+
+        auto *trackStyleAction = w.findChild<QAction *>(QStringLiteral("actionTrackStyle"));
+        check(trackStyleAction && trackStyleAction->isEnabled(), "track style action available");
+        bool checkedStyleDialog = false;
+        QTimer::singleShot(0, &w, [&]() {
+            auto *dialog = w.findChild<QDialog *>(QStringLiteral("subtitleStyleDialog"));
+            check(dialog, "track style dialog opened");
+            auto *family = dialog->findChild<QComboBox *>(QStringLiteral("styleValue_family"));
+            auto *mode = dialog->findChild<QComboBox *>(QStringLiteral("styleMode_italic"));
+            auto *italic = dialog->findChild<QCheckBox *>(QStringLiteral("styleValue_italic"));
+            check(family && family->currentData().toString() == SubtitleStyles::automaticFontFamily,
+                  "style dialog has an inline family chooser");
+            check(mode && italic && !italic->isEnabled(), "boolean checkbox respects inheritance mode");
+            mode->setCurrentIndex(1);
+            italic->setChecked(true);
+            check(italic->isEnabled(), "boolean checkbox can be edited in override mode");
+            checkedStyleDialog = true;
+            dialog->accept();
+        });
+        trackStyleAction->trigger();
+        check(checkedStyleDialog && w.tracks.first().styleOverride.value(QStringLiteral("italic")).toBool(),
+              "checkbox applies the chosen track override");
+        w.history->undo();
+        w.history->clear();
 
         auto *exportAction = w.findChild<QAction *>(QStringLiteral("actionExportVideo"));
         check(exportAction && !exportAction->isEnabled(), "no video export disabled");
@@ -322,6 +406,12 @@ struct PlayerChecks {
         w.projectStyle.family = expectedFamily;
         w.refreshTable();
         table->selectRow(0);
+        check(waitFor([&]() { return cueStyleAction->isVisible() && !quickPanel->isHidden(); }),
+              "cue style menu and quick panel appear on selection");
+        table->clearSelection();
+        check(waitFor([&]() { return !cueStyleAction->isVisible() && quickPanel->isHidden(); }),
+              "clearing selection hides the cue style menu and quick panel");
+        table->selectRow(0);
         QApplication::processEvents();
         w.projectStyle.family = (expectedFamily == QLatin1String("Sans Serif"))
             ? QStringLiteral("Serif")
@@ -359,6 +449,10 @@ struct PlayerChecks {
         check(w.subtitles[0].placement.x > draggedX, "Shift+Right nudges manual placement rightward");
 
         if (auto *boldBtn = w.findChild<QToolButton *>(QStringLiteral("quickBoldButton"))) {
+            check(boldBtn->isChecked(), "new default weight is shown as bold");
+            boldBtn->click();
+            check(w.subtitles[0].styleOverride.value(QStringLiteral("weight")).toInt() == int(QFont::Normal),
+                  "quick bold button turns off default bold styling");
             boldBtn->click();
             check(w.subtitles[0].styleOverride.value(QStringLiteral("weight")).toInt() == int(QFont::Bold),
                   "quick bold button writes weight override");
